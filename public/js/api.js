@@ -16,9 +16,9 @@ export async function detectBackend() {
   try {
     const r = await fetch(`${apiBase()}/api/health`, { signal: ctrl.signal, headers: { accept: 'application/json' } });
     const j = await r.json();
-    if (r.ok && j?.ok) return { mode: 'server', providers: j.providers || [], needsAccessCode: !!j.needsAccessCode };
+    if (r.ok && j?.ok) return { mode: 'server', providers: j.providers || [], needsAccessCode: !!j.needsAccessCode, sync: !!j.sync, billing: j.billing || null };
   } catch { /* sem backend */ } finally { clearTimeout(t); }
-  return { mode: 'direct', providers: [], needsAccessCode: false };
+  return { mode: 'direct', providers: [], needsAccessCode: false, sync: false, billing: null };
 }
 
 export class GenError extends Error {
@@ -45,6 +45,7 @@ export async function generate(req, backend, settings) {
 
   const headers = { 'content-type': 'application/json' };
   if (settings.accessCode) headers['x-access-code'] = settings.accessCode;
+  if (settings.license) headers['x-license'] = settings.license;
   if (hasKey) { headers['x-user-api-key'] = settings.apiKey; if (provider === 'auto' || PROVIDERS[provider]?.serverOnly) provider = 'groq'; }
   body.provider = provider;
   if (settings.model) body.model = settings.model;

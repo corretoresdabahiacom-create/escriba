@@ -3,6 +3,13 @@
 
 const pick = (re, s, d = '') => (re.exec(s) || [])[1]?.trim() ?? d;
 
+// Parágrafos únicos (sem frases repetidas) para simular capítulos do tamanho pedido.
+const filler = (n, words, start = 0) => {
+  const out = []; let count = 0, k = start;
+  while (count < words) { k++; const p = `Parágrafo ${k} do capítulo ${n}: aqui o autor desenvolve a ideia ${k} com um exemplo hipotético, explica por que ela importa para o leitor e mostra como aplicá-la hoje mesmo em uma situação comum do dia a dia.`; out.push(p); count += p.split(/\s+/).length; }
+  return out.join('\n\n');
+};
+
 export function mockGenerate({ task, messages }) {
   const user = messages?.[messages.length - 1]?.content || '';
   const tema = pick(/TEMA:\s*(.+)/, user, 'Tema de teste');
@@ -19,10 +26,25 @@ export function mockGenerate({ task, messages }) {
     });
   }
 
+  if (task === 'extend') {
+    const n = pick(/CAPITULO_ALVO:\s*(\d+)/, user, '1');
+    return `## Aprofundando\n\n${filler(n, 160, 100)}\n\n---RESUMO---\nCapítulo ${n} completo, com aprofundamento.`;
+  }
+
+  if (task === 'review') {
+    return JSON.stringify({
+      overall: 'O livro cumpre a promessa do título, com ordem lógica. Há espaço para aprofundar o meio.',
+      strengths: ['Estrutura clara', 'Tom consistente'],
+      issues: [{ chapter: 2, type: 'lacuna', note: 'O capítulo 2 poderia trazer um exemplo prático.', fix: 'Adicione um exemplo prático e um erro comum.' }],
+    });
+  }
+
   if (task === 'chapter' || task === 'rewrite') {
     const m = /CAPITULO_ALVO:\s*(\d+)\s*\|\s*(.+)/.exec(user) || [];
     const n = m[1] || '1';
     const title = (m[2] || '').trim();
+    const target = parseInt(pick(/TAMANHO ALVO:\s*cerca de\s*(\d+)/, user, '0'), 10);
+    const body = target ? `\n\n## Desenvolvimento\n\n${filler(n, Math.round(target * 0.9) - 90)}` : '';
     const extra = task === 'rewrite' ? ` (reescrito: ${pick(/INSTRUÇÃO DO AUTOR:\s*(.+)/, user, 'sem instrução')})` : '';
     return `Imagine um leitor que acabou de abrir este livro, curioso sobre ${tema}.${extra}
 
@@ -40,7 +62,7 @@ Parágrafo com *ênfase* e um caractere especial: R$ 47 & <tag> "aspas".
 1. Faça isto.
 2. Depois isto.
 
-> Uma frase de destaque para fixar a ideia.
+> Uma frase de destaque para fixar a ideia.${body}
 
 ---RESUMO---
 Capítulo ${n} apresenta ${title || 'o tema'} e mostra como aplicar em dois passos.`;

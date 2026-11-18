@@ -4,23 +4,34 @@
 
 import { zip } from '../zip.js';
 import { parseBlocks, blocksToHtml, escXml, xmlSafe } from '../md.js';
-import { labelsFor, uuid, isoNow } from './common.js';
+import { labelsFor, uuid, isoNow, rightsLines, stripHtml } from './common.js';
 
-const CSS = `body{font-family:serif;line-height:1.5;margin:0 1em;}
+const ORN = { asteriscos: '* * *', pontos: '\\2022  \\2022  \\2022', linha: '\\2014\\2014\\2014' };
+
+const cssFor = (layout = {}) => `body{font-family:serif;line-height:1.5;margin:0 1em;}
 h1{font-size:1.7em;line-height:1.2;margin:2.2em 0 .8em;text-align:left;page-break-before:always;}
-h2{font-size:1.25em;margin:1.6em 0 .5em;}
-h3{font-size:1.05em;margin:1.3em 0 .4em;}
-p{margin:0 0 .9em;text-align:left;orphans:2;widows:2;}
-ul,ol{margin:0 0 1em 1.4em;padding:0;}
+h2{font-size:1.25em;margin:1.6em 0 .5em;page-break-after:avoid;}
+h3{font-size:1.05em;margin:1.3em 0 .4em;page-break-after:avoid;}
+p{margin:0 0 ${layout.indent === false ? '.9em' : '0'};${layout.indent === false ? '' : 'text-indent:1.3em;'}text-align:${layout.justify ? 'justify' : 'left'};orphans:2;widows:2;}
+h1 + p,h2 + p,h3 + p,hr + p,ul + p,ol + p,blockquote + p,.chapter-open h1 + p{text-indent:0;}
+ul,ol{margin:.6em 0 1em 1.4em;padding:0;}
 li{margin:0 0 .35em;}
 blockquote{margin:1.2em 1.2em;font-style:italic;border-left:3px solid #999;padding-left:.8em;}
+blockquote p{text-indent:0;margin:0;}
 hr{border:0;text-align:center;margin:1.6em 0;}
-hr:after{content:"* * *";}
-.chapter-number{text-transform:uppercase;letter-spacing:.12em;font-size:.8em;margin:3em 0 0;color:#666;}
+hr:after{content:"${ORN[layout.ornament] || ORN.asteriscos}";}
+.chapter-number{text-transform:uppercase;letter-spacing:.12em;font-size:.8em;margin:3em 0 0;color:#666;text-indent:0;}
+.chapter-open h1{margin-top:.3em;}
+${layout.dropCap === false ? '' : '.chapter-open h1 + p::first-letter{float:left;font-size:3.1em;line-height:.85;padding:.04em .1em 0 0;font-weight:bold;}'}
 .title-page{text-align:center;margin-top:30%;}
 .title-page h1{page-break-before:auto;text-align:center;font-size:2.2em;margin:0 0 .4em;}
-.title-page .sub{font-size:1.2em;font-style:italic;margin:0 0 2em;}
-.title-page .author{font-size:1.1em;}
+.title-page .sub{font-size:1.2em;font-style:italic;margin:0 0 2em;text-indent:0;text-align:center;}
+.title-page .author{font-size:1.1em;text-indent:0;text-align:center;letter-spacing:.08em;}
+.copyright{margin-top:55%;font-size:.8em;text-align:center;}
+.copyright p{text-indent:0;text-align:center;margin:0 0 .5em;}
+.dedication{margin-top:30%;text-align:center;font-style:italic;}
+.dedication p{text-indent:0;text-align:center;}
+.about h1{page-break-before:always;}
 .cover{text-align:center;margin:0;padding:0;}
 .cover img{max-width:100%;max-height:100%;}
 nav ol{list-style:none;margin-left:0;}
@@ -65,7 +76,7 @@ export function buildEpub(book) {
 <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
 </container>`,
   });
-  files.push({ name: 'OEBPS/style.css', data: CSS });
+  files.push({ name: 'OEBPS/style.css', data: cssFor(book.layout) });
   manifest.push('<item id="css" href="style.css" media-type="text/css"/>');
 
   if (book.coverPng?.length) {
@@ -86,15 +97,36 @@ export function buildEpub(book) {
   manifest.push('<item id="titlepage" href="titlepage.xhtml" media-type="application/xhtml+xml"/>');
   spine.push('<itemref idref="titlepage"/>');
 
+  const rights = rightsLines(book, L);
+  files.push({ name: 'OEBPS/copyright.xhtml', data: xhtml({ lang, title: L.copyright, body: `<section epub:type="copyright-page" class="copyright">${rights.map((r) => `<p>${escXml(xmlSafe(r))}</p>`).join('')}</section>` }) });
+  manifest.push('<item id="copyright" href="copyright.xhtml" media-type="application/xhtml+xml"/>');
+  spine.push('<itemref idref="copyright"/>');
+
+  const dedication = String(book.dedication || '').trim();
+  if (dedication) {
+    files.push({ name: 'OEBPS/dedication.xhtml', data: xhtml({ lang, title: L.dedication, body: `<section epub:type="dedication" class="dedication">${dedication.split(/\n+/).map((r) => `<p>${escXml(xmlSafe(r))}</p>`).join('')}</section>` }) });
+    manifest.push('<item id="dedication" href="dedication.xhtml" media-type="application/xhtml+xml"/>');
+    spine.push('<itemref idref="dedication"/>');
+  }
+
   chapters.forEach((c, i) => {
     const n = i + 1;
     const file = `chapter${String(n).padStart(2, '0')}.xhtml`;
-    const body = `<section epub:type="chapter" id="c${n}"><p class="chapter-number">${escXml(L.chapter)} ${n}</p><h1>${escXml(xmlSafe(c.title))}</h1>\n${blocksToHtml(parseBlocks(c.text))}</section>`;
+    const body = `<section epub:type="chapter" id="c${n}" class="chapter-open"><p class="chapter-number">${escXml(L.chapter)} ${n}</p><h1>${escXml(xmlSafe(c.title))}</h1>\n${blocksToHtml(parseBlocks(c.text))}</section>`;
     files.push({ name: `OEBPS/${file}`, data: xhtml({ lang, title: c.title, body }) });
     manifest.push(`<item id="ch${n}" href="${file}" media-type="application/xhtml+xml"/>`);
     spine.push(`<itemref idref="ch${n}"/>`);
     navItems.push({ file, title: xmlSafe(c.title), n });
   });
+
+  const about = String(book.about || '').trim();
+  if (about) {
+    const body = `<section epub:type="backmatter" id="about" class="about"><h1>${escXml(L.about)}</h1>\n${about.split(/\n+/).map((r) => `<p>${escXml(xmlSafe(r))}</p>`).join('')}</section>`;
+    files.push({ name: 'OEBPS/about.xhtml', data: xhtml({ lang, title: L.about, body }) });
+    manifest.push('<item id="about" href="about.xhtml" media-type="application/xhtml+xml"/>');
+    spine.push('<itemref idref="about"/>');
+    navItems.push({ file: 'about.xhtml', title: xmlSafe(L.about), n: navItems.length + 1 });
+  }
 
   files.push({
     name: 'OEBPS/nav.xhtml',
@@ -106,7 +138,8 @@ export function buildEpub(book) {
   });
   manifest.push('<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>');
   // nav logo após capa/rosto no spine (linear="no" para não aparecer como página de leitura)
-  spine.splice(book.coverPng?.length ? 2 : 1, 0, '<itemref idref="nav"/>');
+  const firstCh = spine.findIndex((x) => x.includes('idref="ch1"'));
+  spine.splice(firstCh >= 0 ? firstCh : spine.length, 0, '<itemref idref="nav"/>');
 
   files.push({
     name: 'OEBPS/toc.ncx',
@@ -128,6 +161,8 @@ export function buildEpub(book) {
 <dc:title>${escXml(fullTitle)}</dc:title>
 <dc:creator>${escXml(author)}</dc:creator>
 <dc:language>${escXml(lang)}</dc:language>
+${book.description ? `<dc:description>${escXml(xmlSafe(stripHtml(book.description)).slice(0, 4000))}</dc:description>` : ''}
+${(book.keywords || []).slice(0, 7).map((k) => `<dc:subject>${escXml(xmlSafe(k))}</dc:subject>`).join('\n')}
 <meta property="dcterms:modified">${isoNow(book.date)}</meta>
 ${book.coverPng?.length ? '<meta name="cover" content="cover-image"/>' : ''}
 </metadata>

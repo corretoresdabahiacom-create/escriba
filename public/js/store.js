@@ -2,12 +2,14 @@
 // Tudo envolto em try/catch: o storage pode estar bloqueado, cheio ou vazio (aba anônima).
 import { clampStr } from './parse.js';
 import { normalizeCover, DEFAULT_COVER } from './cover.js';
+import { DEFAULT_EXTRAS, DEFAULT_LAYOUT, sanitizeExtras, sanitizeLayout } from './layout.js';
 
 const PKEY = 'escriba.v1.projects';
 const SKEY = 'escriba.v1.settings';
 const AKEY = 'escriba.v1.apikey';
 
-const mem = { projects: null, settings: null, apiKey: '' };
+const TKEY = 'escriba.v1.tombstones';
+const mem = { projects: null, settings: null, apiKey: '', fp: new Map(), tombs: null };
 
 const read = (store, key) => { try { return store.getItem(key); } catch { return null; } };
 const write = (store, key, v) => { try { store.setItem(key, v); return true; } catch { return false; } };
@@ -16,9 +18,22 @@ export const uid = () => (globalThis.crypto?.randomUUID?.() || `${Date.now().toS
 
 export const DEFAULT_BRIEF = { tema: '', publico: 'Empreendedores iniciantes', tom: 'Direto e prático', idioma: 'pt-BR', autor: '', tamanho: 'medio', numCapitulos: 8, observacoes: '' };
 
+function sanitizeReview(r) {
+  if (!r || typeof r !== 'object') return null;
+  const s = (v, n) => clampStr(v, n);
+  return {
+    at: Number(r.at) || Date.now(),
+    overall: s(r.overall, 600),
+    strengths: (Array.isArray(r.strengths) ? r.strengths : []).slice(0, 4).map((v) => s(v, 200)).filter(Boolean),
+    issues: (Array.isArray(r.issues) ? r.issues : []).slice(0, 10).map((i) => ({
+      chapter: Math.max(0, Math.min(30, parseInt(i?.chapter, 10) || 0)), type: s(i?.type, 24), note: s(i?.note, 300), fix: s(i?.fix, 300),
+    })).filter((i) => i.note),
+  };
+}
+
 export function newProject(brief = {}) {
   const now = Date.now();
-  return { id: uid(), createdAt: now, updatedAt: now, brief: { ...DEFAULT_BRIEF, ...brief }, title: '', subtitle: '', chapters: [], cover: { ...DEFAULT_COVER }, kdp: null, sales: null, step: 'brief' };
+  return { id: uid(), createdAt: now, updatedAt: now, brief: { ...DEFAULT_BRIEF, ...brief }, title: '', subtitle: '', chapters: [], cover: { ...DEFAULT_COVER }, kdp: null, sales: null, review: null, extras: { ...DEFAULT_EXTRAS }, layout: { ...DEFAULT_LAYOUT }, step: 'brief' };
 }
 
 export const newChapter = (title = '', summary = '') => ({ id: uid(), title, summary, text: '', resumo: '', prev: '' });
@@ -46,15 +61,19 @@ export function sanitizeProject(p) {
     cover: normalizeCover(p.cover),
     kdp: p.kdp && typeof p.kdp === 'object' ? p.kdp : null,
     sales: p.sales && typeof p.sales === 'object' ? p.sales : null,
-    step: ['brief', 'outline', 'chapters', 'cover', 'sell', 'export'].includes(p.step) ? p.step : 'brief',
+    review: sanitizeReview(p.review), extras: sanitizeExtras(p.extras), layout: sanitizeLayout(p.layout),
+    step: ['brief', 'outline', 'chapters', 'review', 'cover', 'sell', 'export'].includes(p.step) ? p.step : 'brief',
   };
 }
+
+const fingerprint = (p) => JSON.stringify({ ...p, updatedAt: 0, step: 0 });
 
 function loadAll() {
   if (mem.projects) return mem.projects;
   let list = [];
   try { const raw = read(localStorage, PKEY); if (raw) list = JSON.parse(raw); } catch { list = []; }
   mem.projects = (Array.isArray(list) ? list : []).map(sanitizeProject).filter(Boolean);
+  mem.projects.forEach((p) => mem.fp.set(p.id, fingerprint(p)));
   return mem.projects;
 }
 function persist() {
@@ -68,12 +87,36 @@ export const getProject = (id) => loadAll().find((p) => p.id === id) || null;
 /** @returns {boolean} false se não foi possível gravar (storage cheio/bloqueado) */
 export function saveProject(p) {
   const all = loadAll();
-  p.updatedAt = Date.now();
+  // updatedAt só avança quando o CONTEÚDO muda (abrir/navegar não conta): evita sobrescrever outro aparelho na sincronização
+  const fp = fingerprint(p);
+  if (mem.fp.get(p.id) !== fp) { p.updatedAt = Date.now(); mem.fp.set(p.id, fp); }
   const i = all.findIndex((x) => x.id === p.id);
   if (i >= 0) all[i] = p; else all.push(p);
   return persist();
 }
-export function deleteProject(id) { mem.projects = loadAll().filter((p) => p.id !== id); persist(); }
+const tombs = () => {
+  if (!mem.tombs) { try { const t = JSON.parse(read(localStorage, TKEY) || '{}'); mem.tombs = t && typeof t === 'object' ? t : {}; } catch { mem.tombs = {}; } }
+  return mem.tombs;
+};
+export function deleteProject(id) {
+  mem.projects = loadAll().filter((p) => p.id !== id);
+  mem.fp.delete(id);
+  tombs()[id] = Date.now(); write(localStorage, TKEY, JSON.stringify(mem.tombs));
+  persist();
+}
+
+/** Estado completo para sincronização. */
+export const syncSnapshot = () => ({ projects: loadAll().map((p) => ({ ...p })), tombstones: { ...tombs() } });
+/** Aplica um estado mesclado (já sanitizando: nunca confia nos dados remotos). */
+export function applySync({ projects, tombstones }) {
+  const clean = (projects || []).map((p) => { const c = sanitizeProject(p); if (c) c.updatedAt = Number(p.updatedAt) || c.updatedAt; return c; }).filter(Boolean);
+  const localById = new Map(loadAll().map((p) => [p.id, p]));
+  // preserva o "desfazer" local quando a versão local é a vencedora
+  mem.projects = clean.map((p) => { const l = localById.get(p.id); return l && l.updatedAt === p.updatedAt ? l : p; });
+  mem.fp.clear(); mem.projects.forEach((p) => mem.fp.set(p.id, fingerprint(p)));
+  mem.tombs = { ...(tombstones || {}) }; write(localStorage, TKEY, JSON.stringify(mem.tombs));
+  persist();
+}
 
 export function exportBackup() {
   return JSON.stringify({ app: 'escriba', version: 1, exportedAt: new Date().toISOString(), projects: loadAll() }, null, 1);
@@ -88,7 +131,7 @@ export function importBackup(text) {
   for (const raw of arr) {
     const p = sanitizeProject(raw); if (!p) continue;
     const all = loadAll();
-    if (all.some((x) => x.id === p.id)) p.id = uid(); // nunca sobrescreve
+    if (all.some((x) => x.id === p.id) || tombs()[p.id]) p.id = uid(); // nunca sobrescreve nem ressuscita excluídos
     all.push(p); n++;
   }
   persist();
@@ -103,7 +146,7 @@ export function getSettings() {
     mem.settings = { ...DEFAULT_SETTINGS, ...s };
   }
   const apiKey = read(sessionStorage, AKEY) || read(localStorage, AKEY) || mem.apiKey || '';
-  return { ...mem.settings, apiKey };
+  return { ...mem.settings, apiKey, license: getLicense() };
 }
 export function saveSettings({ apiKey, ...rest }) {
   mem.settings = { ...DEFAULT_SETTINGS, ...rest };
@@ -118,3 +161,11 @@ export const projectStats = (p) => {
   const done = p.chapters.filter((c) => c.text.trim()).length;
   return { words, done, total: p.chapters.length };
 };
+
+// ── Sincronização e licença (guardadas só neste navegador)
+const YKEY = 'escriba.v1.sync';
+const LKEY = 'escriba.v1.license';
+export function getSyncCfg() { try { const j = JSON.parse(read(localStorage, YKEY) || 'null'); return j && typeof j.code === 'string' && j.code ? { code: j.code, last: Number(j.last) || 0 } : null; } catch { return null; } }
+export function saveSyncCfg(c) { if (!c) { try { localStorage.removeItem(YKEY); } catch { /* ignora */ } return; } write(localStorage, YKEY, JSON.stringify({ code: String(c.code).slice(0, 200), last: Number(c.last) || 0 })); }
+export function getLicense() { const v = read(localStorage, LKEY); return v && /^ESC(-[A-Z2-9]{4}){4}$/.test(v) ? v : ''; }
+export function saveLicense(k) { if (!k) { try { localStorage.removeItem(LKEY); } catch { /* ignora */ } return; } write(localStorage, LKEY, k); }

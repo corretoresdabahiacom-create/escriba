@@ -1,7 +1,11 @@
 // Estúdio Escriba — controlador da interface (vanilla JS, sem build).
 import { escXml as esc, parseBlocks, blocksToHtml, countWords } from './md.js';
 import { splitChapterAndSummary, cleanChapterText, normalizeOutline, clampStr } from './parse.js';
-import { outlinePrompt, chapterPrompt, rewritePrompt, coverPrompt, kdpPrompt, salesPrompt, LANGUAGES, SIZES, TONES, AUDIENCES } from './prompts.js';
+import { outlinePrompt, rewritePrompt, reviewPrompt, coverPrompt, kdpPrompt, salesPrompt, LANGUAGES, SIZES, TONES, AUDIENCES } from './prompts.js';
+import { writeChapter } from './chapter.js';
+import { lintBook, summarizeLint } from './lint.js';
+import { TRIMS, ORNAMENT_LABELS } from './layout.js';
+import * as billing from './billing.js';
 import { detectBackend, generate, generateJson, BYOK_PROVIDERS } from './api.js';
 import * as store from './store.js';
 import { TEMPLATES, MOTIF_LABELS, normalizeCover, renderCoverCanvas, coverToPng, contrast } from './cover.js';
@@ -11,8 +15,9 @@ import { buildPdf } from './export/pdf.js';
 import { buildMarkdown, buildHtml } from './export/misc.js';
 import { slugify } from './export/common.js';
 import { PROVIDERS } from './providers.js';
+import * as sync from './sync.js';
 
-const STEPS = [['brief', 'Briefing'], ['outline', 'Estrutura'], ['chapters', 'Capítulos'], ['cover', 'Capa'], ['sell', 'Publicação'], ['export', 'Exportar']];
+const STEPS = [['brief', 'Briefing'], ['outline', 'Estrutura'], ['chapters', 'Capítulos'], ['review', 'Revisão'], ['cover', 'Capa'], ['sell', 'Publicação'], ['export', 'Exportar']];
 const REWRITES = ['Deixe mais curto e direto', 'Adicione mais exemplos práticos', 'Simplifique a linguagem', 'Aprofunde com mais detalhes', 'Deixe o tom mais acolhedor', 'Adicione uma lista de passos acionáveis'];
 const KDP = { titleMax: 200, keywords: 7, keywordMax: 50, descMax: 4000 };
 
@@ -43,6 +48,7 @@ function save(now = false) {
   };
   clearTimeout(saveTimer);
   if (now) go(); else saveTimer = setTimeout(go, 400);
+  scheduleSync();
 }
 function download(name, data, type) {
   const url = URL.createObjectURL(new Blob([data], { type }));
@@ -69,7 +75,8 @@ function confirmDlg(message, okLabel = 'Confirmar') {
 
 const cur = () => S.project;
 const coverFor = (p) => normalizeCover({ ...p.cover, title: p.cover.title || p.title, subtitle: p.cover.subtitle || p.subtitle, author: p.cover.author || p.brief.autor });
-const bookFor = (p) => ({ title: p.title || 'Sem título', subtitle: p.subtitle, author: p.brief.autor, language: p.brief.idioma, chapters: p.chapters.map((c) => ({ title: c.title, text: c.text })) });
+const bookFor = (p) => ({ title: p.title || 'Sem título', subtitle: p.subtitle, author: p.brief.autor, language: p.brief.idioma, chapters: p.chapters.map((c) => ({ title: c.title, text: c.text })),
+  dedication: p.extras?.dedication, rights: p.extras?.rights, about: p.extras?.about, layout: p.layout, description: p.kdp?.description, keywords: p.kdp?.keywords });
 
 async function ai(req) { return generate(req, S.backend, store.getSettings()); }
 async function aiJson(req) { return generateJson(req, S.backend, store.getSettings()); }
@@ -175,6 +182,20 @@ function viewChapters(p) {
   ${errBox()}</div></div></div>`;
 }
 
+function viewReview(p) {
+  const lint = lintBook(p), sum = summarizeLint(lint), r = p.review;
+  const lvl = { warn: ['warn', '!'], info: ['ok', 'i'] };
+  const chName = (n) => (n ? `Cap. ${n}${p.chapters[n - 1] ? ` — ${esc(p.chapters[n - 1].title)}` : ''}` : 'Livro todo');
+  const lintHtml = lint.length ? `<ul class="checklist">${lint.map((x) => `<li class="${lvl[x.level][0]}"><span class="ic" aria-hidden="true">${lvl[x.level][1]}</span><span><strong>${chName(x.chapter)}:</strong> ${esc(x.message)}${x.snippet ? ` <em class="small">“${esc(x.snippet)}”</em>` : ''}${x.chapter ? ` <button type="button" class="btn-ghost sm" data-act="gotoCh" data-i="${x.chapter - 1}">Abrir</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="small">Nenhum problema encontrado nas verificações automáticas.</p>';
+  const aiHtml = r ? `<p>${esc(r.overall)}</p>${r.strengths.length ? `<p class="small"><strong>Pontos fortes:</strong> ${r.strengths.map(esc).join(' · ')}</p>` : ''}
+    ${r.issues.length ? `<ul class="checklist">${r.issues.map((x, k) => `<li class="warn"><span class="ic" aria-hidden="true">!</span><span><strong>${chName(x.chapter)}</strong> <span class="badge">${esc(x.type)}</span><br>${esc(x.note)}${x.fix ? `<br><span class="small">Sugestão: ${esc(x.fix)}</span>` : ''}<br>${x.chapter ? `<button type="button" class="btn-ghost sm" data-act="fixIssue" data-k="${k}" ${S.busy ? 'disabled' : ''}>Corrigir com IA</button> <button type="button" class="btn-ghost sm" data-act="gotoCh" data-i="${x.chapter - 1}">Abrir capítulo</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="small">A revisão não apontou problemas.</p>'}
+    <p class="hint">Revisão feita em ${esc(dateStr(r.at))}. Ela é refeita sempre que você gerar capítulos de novo.</p>` : '<p class="small">Ainda não revisado. A IA lê os resumos e os trechos de abertura e fechamento de cada capítulo e aponta repetições, lacunas e transições fracas.</p>';
+  return `<h1>Revisão</h1><p class="lead">Verificações automáticas (instantâneas, sem IA) e uma revisão editorial opcional com IA. <strong>Revise sempre números, nomes e fontes</strong>: modelos de IA podem inventar dados.</p>${setupBanner()}
+  <div class="card"><h2>Verificações automáticas</h2><p class="small">${sum.warn} alerta(s) · ${sum.info} sugestão(ões)</p>${lintHtml}</div>
+  <div class="card"><h2>Revisão editorial com IA</h2>${aiHtml}<div class="btn-row">${btnAI('reviewAi', r ? 'Revisar de novo' : 'Revisar o livro com IA', 'data-main="1"', 'btn sm')}</div>${errBox()}</div>
+  <div class="btn-row"><button class="btn-primary" type="button" data-act="goto" data-v="cover">Continuar para a capa →</button></div>`;
+}
+
 function viewCover(p) {
   const cv = p.cover;
   const inputs = [['title', 'Título', p.title], ['subtitle', 'Subtítulo', p.subtitle], ['tagline', 'Frase de efeito (opcional)', ''], ['author', 'Autor', p.brief.autor]];
@@ -220,12 +241,27 @@ function checklist(p) {
   return `<ul class="checklist">${items.map(([s, t]) => `<li class="${s}"><span class="ic" aria-hidden="true">${s === 'ok' ? '✓' : s === 'no' ? '✕' : '!'}</span><span>${esc(t)}</span></li>`).join('')}</ul>`;
 }
 
+const LAYOUT_CARD = (p) => `  <div class="card"><h2>Diagramação e elementos do livro</h2>
+  <div class="grid-2"><div>
+    <label for="lo-trim">Tamanho da página (PDF e DOCX)</label><select id="lo-trim" data-lo="trim">${Object.entries(TRIMS).map(([k, v]) => `<option value="${k}" ${p.layout.trim === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
+    <label for="lo-orn">Ornamento de quebra de cena (---)</label><select id="lo-orn" data-lo="ornament">${Object.entries(ORNAMENT_LABELS).map(([k, v]) => `<option value="${k}" ${p.layout.ornament === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
+    <label class="check"><input type="checkbox" data-lo="dropCap" ${p.layout.dropCap ? 'checked' : ''}> Letra capitular na abertura dos capítulos (PDF e EPUB)</label>
+    <label class="check"><input type="checkbox" data-lo="indent" ${p.layout.indent ? 'checked' : ''}> Recuo na primeira linha dos parágrafos (em vez de espaço entre eles)</label>
+    <label class="check"><input type="checkbox" data-lo="justify" ${p.layout.justify ? 'checked' : ''}> Texto justificado (sem hifenização, pode abrir espaços entre palavras)</label>
+  </div><div>
+    <label for="ex-ded">Dedicatória (opcional)</label><textarea id="ex-ded" rows="2" data-ex="dedication" placeholder="Para quem...">${esc(p.extras.dedication)}</textarea>
+    <label for="ex-rig">Página de direitos (vazio = © ano e autor)</label><textarea id="ex-rig" rows="3" data-ex="rights" placeholder="© 2026 Seu Nome. Todos os direitos reservados.&#10;ISBN, edição, contato...">${esc(p.extras.rights)}</textarea>
+    <label for="ex-abt">Sobre o autor (opcional)</label><textarea id="ex-abt" rows="3" data-ex="about" placeholder="Uma mini-biografia de 2 a 4 linhas">${esc(p.extras.about)}</textarea>
+  </div></div></div>
+`;
+
 function viewExport(p) {
   const f = (act, title, desc, primary) => `<div class="exp"><h3>${title}</h3><p>${desc}</p><button type="button" class="${primary ? 'btn-primary' : 'btn-ghost'} sm" data-act="${act}" ${S.busy ? 'disabled' : ''}>${S.busy && S.busy.includes(title) ? spinner(S.busy) : 'Baixar'}</button></div>`;
   return `<h1>Exportar</h1><p class="lead">Arquivos reais, gerados no seu navegador. Para a Amazon KDP, envie o <strong>EPUB</strong>.</p>
   <div class="card"><h2>Prontidão para publicar</h2>${checklist(p)}</div>
+  ${LAYOUT_CARD(p)}
   <div class="export-grid">${f('exEpub', 'EPUB', 'Livro digital reflowable (EPUB 3) com capa e sumário. Formato aceito pela KDP, Kobo e Apple Books.', true)}
-  ${f('exPdf', 'PDF', 'Formato 6×9" com capa, sumário com páginas e numeração.', false)}
+  ${f('exPdf', 'PDF', 'Capa, folha de rosto, direitos, sumário com páginas, cabeçalhos e numeração. Tamanho escolhido acima.', false)}
   ${f('exDocx', 'DOCX', 'Para editar no Word/Google Docs ou levar a um diagramador.', false)}
   ${f('exHtml', 'HTML', 'Página única autocontida, boa para leitura e impressão.', false)}
   ${f('exMd', 'Markdown', 'Texto puro portável, para outros editores.', false)}
@@ -234,15 +270,16 @@ function viewExport(p) {
 
 function sidebar(p) {
   const st = store.projectStats(p);
-  const done = { brief: !!p.brief.tema.trim() && p.chapters.length > 0, outline: p.chapters.length > 0, chapters: st.total > 0 && st.done === st.total, cover: !!(p.cover.title || p.cover.template) && p.step !== 'brief' && p.chapters.length > 0, sell: !!p.kdp, export: false };
+  const done = { brief: !!p.brief.tema.trim() && p.chapters.length > 0, outline: p.chapters.length > 0, chapters: st.total > 0 && st.done === st.total, review: !!p.review, cover: !!(p.cover.title || p.cover.template) && p.step !== 'brief' && p.chapters.length > 0, sell: !!p.kdp, export: false };
   return `<aside class="side"><ol class="stepper" aria-label="Etapas">${STEPS.map(([k, l], i) => `<li><button type="button" data-act="goto" data-v="${k}" class="${done[k] ? 'done' : ''}" ${S.view === k ? 'aria-current="step"' : ''}><span class="dot">${done[k] ? '✓' : String(i + 1).padStart(2, '0')}</span>${l}</button></li>`).join('')}</ol></aside>`;
 }
 
 function render() {
+  paintPro();
   const p = cur();
   $('#projName').textContent = p && S.view !== 'projects' ? (p.title || p.brief.tema || 'Novo ebook') : '';
   if (!p || S.view === 'projects') { root.innerHTML = viewProjects(); return; }
-  const views = { brief: viewBrief, outline: viewOutline, chapters: viewChapters, cover: viewCover, sell: viewSell, export: viewExport };
+  const views = { brief: viewBrief, outline: viewOutline, chapters: viewChapters, review: viewReview, cover: viewCover, sell: viewSell, export: viewExport };
   root.innerHTML = `${sidebar(p)}<main class="main">${(views[S.view] || viewBrief)(p)}</main>`;
   if (S.view === 'cover') drawCoverPreview();
 }
@@ -276,15 +313,10 @@ async function genOutline(isRegen = false) {
 
 async function genChapter(i, { silent = false } = {}) {
   const p = cur(), c = p.chapters[i];
-  const req = chapterPrompt(p, i);
-  const raw = await ai(req);
-  const { text, summary } = splitChapterAndSummary(raw);
-  const clean = cleanChapterText(text, c.title);
-  if (countWords(clean) < 30) throw new Error('O modelo devolveu um texto curto demais. Tente novamente.');
-  c.prev = c.text; c.text = clean;
-  c.resumo = summary || clampStr(clean.slice(0, 280), 280);
+  const r = await writeChapter(p, i, ai);
+  c.prev = c.text; c.text = r.text; c.resumo = r.resumo; p.review = null;
   save(true);
-  if (!silent) toast(`Capítulo ${i + 1} escrito (${fmt(countWords(clean))} palavras).`);
+  if (!silent) toast(`Capítulo ${i + 1} escrito (${fmt(r.words)} palavras${r.extended ? ', com extensão automática' : ''}).`);
 }
 
 async function genAll() {
@@ -302,17 +334,20 @@ async function genAll() {
   });
 }
 
-async function rewrite(i) {
-  const instr = ($('#rw')?.value || '').trim();
-  if (instr.length < 4) { S.err = 'Escreva uma instrução (ex.: “deixe mais curto”).'; render(); return; }
+async function rewriteWith(i, instr) {
   const p = cur(), c = p.chapters[i];
   await run('Reescrevendo…', async () => {
     const { text, summary } = splitChapterAndSummary(await ai(rewritePrompt(p, i, instr)));
     const clean = cleanChapterText(text, c.title);
     if (countWords(clean) < 30) throw new Error('O modelo devolveu um texto curto demais. Tente de novo.');
     c.prev = c.text; c.text = clean; if (summary) c.resumo = summary; save(true);
-    toast('Capítulo reescrito. Use “Desfazer” para voltar à versão anterior.');
+    toast('Capítulo reescrito. Use “Desfazer” (na etapa Capítulos) para voltar à versão anterior.');
   });
+}
+function rewrite(i) {
+  const instr = ($('#rw')?.value || '').trim();
+  if (instr.length < 4) { S.err = 'Escreva uma instrução (ex.: “deixe mais curto”).'; render(); return Promise.resolve(); }
+  return rewriteWith(i, instr);
 }
 
 const ACTIONS = {
@@ -338,6 +373,14 @@ const ACTIONS = {
   cancel: () => { S.cancel = true; },
   rewrite: ({ i }) => rewrite(+i),
   undo: ({ i }) => { const c = cur().chapters[+i]; if (!c.prev) return; [c.text, c.prev] = [c.prev, c.text]; save(true); render(); toast('Versão anterior restaurada.'); },
+  reviewAi: () => run('Revisando o livro…', async () => {
+    const p = cur();
+    if (p.chapters.filter((c) => c.text.trim()).length < 1) throw new Error('Escreva ao menos um capítulo antes de pedir a revisão.');
+    const j = await aiJson(reviewPrompt(p));
+    p.review = store.sanitizeProject({ ...p, review: { ...j, at: Date.now() } }).review; save(true);
+  }),
+  fixIssue: ({ k }) => { const it = cur().review?.issues?.[+k]; if (!it || !it.chapter) return; const c = cur().chapters[it.chapter - 1]; if (!c?.text.trim()) return; S.sel = it.chapter - 1; return rewriteWith(it.chapter - 1, it.fix || it.note); },
+  gotoCh: ({ i }) => { S.sel = Math.max(0, +i); goto('chapters'); },
   tpl: ({ v }) => { cur().cover.template = v; save(); render(); },
   genCover: () => run('Criando conceito…', async () => {
     const c = normalizeCover(await aiJson(coverPrompt(cur())));
@@ -423,6 +466,134 @@ function openSettings() {
   dlg.showModal();
 }
 
+// ───────────── sincronização ─────────────
+const syncSt = { running: false, timer: 0, err: '' };
+const ago = (t) => { if (!t) return 'nunca'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'agora mesmo' : m < 60 ? `há ${m} min` : new Date(t).toLocaleString('pt-BR'); };
+
+async function runSync({ quiet = true } = {}) {
+  const cfg = store.getSyncCfg();
+  if (!cfg || !S.backend.sync || syncSt.running || S.busy) return null;
+  syncSt.running = true; syncSt.err = '';
+  try {
+    save(true);
+    const r = await sync.syncNow(cfg.code);
+    store.saveSyncCfg({ ...cfg, last: Date.now() });
+    if (r.added || r.updated || r.removed) {
+      if (S.project) { S.project = store.getProject(S.project.id); if (!S.project) S.view = 'projects'; }
+      render();
+      toast(`Sincronizado: ${r.added} novo(s), ${r.updated} atualizado(s), ${r.removed} removido(s).`);
+    } else if (!quiet) toast('Tudo sincronizado.');
+    return r;
+  } catch (e) {
+    syncSt.err = e.message || String(e);
+    if (!quiet || e.code === 'bad_code') toast(`Sincronização: ${syncSt.err}`, true);
+    return null;
+  } finally { syncSt.running = false; }
+}
+const scheduleSync = () => { if (!store.getSyncCfg() || !S.backend.sync) return; clearTimeout(syncSt.timer); syncSt.timer = setTimeout(() => runSync(), 25000); };
+
+function openSync() {
+  const dlg = $('#dlg'), cfg = store.getSyncCfg();
+  const close = '<button type="button" class="btn-ghost sm" id="y-close">Fechar</button>';
+  if (!S.backend.sync) {
+    dlg.innerHTML = `<h2 id="dlgTitle">Sincronizar entre aparelhos</h2><p class="small">A sincronização precisa do servidor do Escriba com armazenamento ativado (Cloudflare Workers KV). Este endereço não o tem: seus livros continuam salvos neste navegador, e você pode levá-los a outro aparelho com o backup em arquivo (“Meus livros” → “Baixar backup de tudo”).</p><div class="btn-row" style="justify-content:flex-end">${close}</div>`;
+  } else if (!cfg) {
+    dlg.innerHTML = `<h2 id="dlgTitle">Sincronizar entre aparelhos</h2>
+    <p class="small">Sem conta nem e-mail. Seus livros são <strong>cifrados neste aparelho</strong> com um código que só você tem; o servidor guarda apenas dados ilegíveis. <strong>Quem perder o código perde o acesso à cópia na nuvem</strong> (os livros continuam neste navegador).</p>
+    <div class="card" style="margin:12px 0"><h3>Primeiro aparelho</h3><div id="y-gen"><button type="button" class="btn sm" id="y-new">Gerar meu código</button></div></div>
+    <div class="card" style="margin:12px 0"><h3>Já tenho um código</h3><label for="y-code">Código de sincronização</label><input type="text" id="y-code" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"><div class="btn-row"><button type="button" class="btn sm" id="y-join">Conectar este aparelho</button></div></div>
+    <div id="y-res" class="small" role="status" style="min-height:20px"></div><div class="btn-row" style="justify-content:flex-end">${close}</div>`;
+  } else {
+    dlg.innerHTML = `<h2 id="dlgTitle">Sincronização ativa</h2>
+    <p class="small">Última sincronização: <strong>${esc(ago(cfg.last))}</strong>. Os livros são mesclados automaticamente; em caso de edição nos dois aparelhos, vale a alteração mais recente de cada livro.</p>
+    <label for="y-show">Seu código</label><div class="field-row"><input type="password" id="y-show" value="${esc(cfg.code)}" readonly><button type="button" class="btn-ghost sm" id="y-eye" style="flex:0 0 auto">Mostrar</button><button type="button" class="btn-ghost sm" id="y-copy" style="flex:0 0 auto">Copiar</button></div>
+    <div id="y-res" class="small" role="status" style="min-height:20px">${syncSt.err ? esc(syncSt.err) : ''}</div>
+    <div class="btn-row"><button type="button" class="btn sm" id="y-now">Sincronizar agora</button><button type="button" class="btn-ghost sm" id="y-off">Desconectar este aparelho</button><button type="button" class="btn-danger sm" id="y-wipe">Apagar cópia na nuvem</button>${close}</div>`;
+  }
+  const res = (t, bad) => { const r = $('#y-res'); if (r) { r.textContent = t; r.style.color = bad ? 'var(--rubric-light)' : 'var(--ok)'; } };
+  const finish = async (code, { join = false } = {}) => {
+    res('Conectando e sincronizando…');
+    if (join) {
+      try { if (!(await sync.remoteExists(code))) { res('✕ Nenhuma cópia encontrada com esse código. Confira se digitou certo (ou gere um código novo no primeiro aparelho).', true); return; } }
+      catch (e) { res(`✕ ${e.message}`, true); return; }
+    }
+    store.saveSyncCfg({ code, last: 0 });
+    const r = await runSync({ quiet: false });
+    if (!r) { if (syncSt.err) { res(`✕ ${syncSt.err}`, true); store.saveSyncCfg(null); } return; }
+    dlg.close(); render();
+  };
+  $('#y-close')?.addEventListener('click', () => dlg.close());
+  $('#y-new')?.addEventListener('click', () => {
+    const code = sync.generateCode();
+    $('#y-gen').innerHTML = `<p class="small">Anote este código em um lugar seguro (gerenciador de senhas). Ele será pedido nos outros aparelhos.</p><div class="copy-box" style="font-family:var(--mono, monospace);font-size:18px;letter-spacing:.08em">${esc(code)}</div><label class="check"><input type="checkbox" id="y-ok"> Anotei meu código</label><button type="button" class="btn sm" id="y-start" disabled>Ativar sincronização</button>`;
+    $('#y-ok').onchange = (e) => { $('#y-start').disabled = !e.target.checked; };
+    $('#y-start').onclick = () => finish(code);
+  });
+  $('#y-join')?.addEventListener('click', () => { const v = $('#y-code').value.trim(); if (v.length < 12) { res('Digite o código completo.', true); return; } finish(sync.normalizeCode(v), { join: true }); });
+  $('#y-eye')?.addEventListener('click', (e) => { const i = $('#y-show'); i.type = i.type === 'password' ? 'text' : 'password'; e.target.textContent = i.type === 'password' ? 'Mostrar' : 'Ocultar'; });
+  $('#y-copy')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(cfg.code); res('Código copiado.'); } catch { res('Não foi possível copiar; mostre e copie manualmente.', true); } });
+  $('#y-now')?.addEventListener('click', async () => { res('Sincronizando…'); const r = await runSync({ quiet: false }); res(r ? `✓ Sincronizado (${r.added} novo(s), ${r.updated} atualizado(s), ${r.removed} removido(s)).` : `✕ ${syncSt.err}`, !r); });
+  $('#y-off')?.addEventListener('click', () => { store.saveSyncCfg(null); dlg.close(); toast('Este aparelho foi desconectado. Seus livros continuam aqui.'); });
+  $('#y-wipe')?.addEventListener('click', async () => { if (!(await confirmDlg('Apagar a cópia cifrada na nuvem? Seus livros continuam neste aparelho e a sincronização será desconectada.', 'Apagar'))) { openSync(); return; } try { await sync.deleteRemote(cfg.code); store.saveSyncCfg(null); toast('Cópia na nuvem apagada.'); } catch (e) { toast(e.message, true); } });
+  dlg.onclick = null; dlg.oncancel = null;
+  if (!dlg.open) dlg.showModal();
+}
+
+
+// ───────────── Passe Pro (cobrança) ─────────────
+const brl = (v) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const paintPro = () => { const b = $('#btnPro'); if (!b || !S.backend) return; b.hidden = !S.backend.billing; b.textContent = store.getLicense() ? 'Pro ✓' : 'Pro'; };
+
+function openPro() {
+  const dlg = $('#dlg'), plan = S.backend.billing, lic = store.getLicense(), pend = billing.getPending();
+  const close = '<button type="button" class="btn-ghost sm" id="p-close">Fechar</button>';
+  if (!plan) { dlg.innerHTML = `<h2 id="dlgTitle">Passe Pro</h2><p class="small">A cobrança não está ativada neste servidor.</p><div class="btn-row" style="justify-content:flex-end">${close}</div>`; }
+  else if (lic) {
+    dlg.innerHTML = `<h2 id="dlgTitle">Passe Pro ativo</h2><p class="small">Licença neste navegador: <strong>${esc(lic)}</strong></p><div id="p-res" class="small" role="status" style="min-height:20px"></div>
+    <p class="small">Guarde a licença: com ela você ativa o Passe Pro em outro aparelho (campo “Já tenho uma licença”).</p>
+    <div class="btn-row"><button type="button" class="btn sm" id="p-check">Verificar validade</button><button type="button" class="btn-ghost sm" id="p-rm">Remover deste aparelho</button>${close}</div>`;
+  } else {
+    dlg.innerHTML = `<h2 id="dlgTitle">${esc(plan.name)}</h2>
+    <p class="small"><strong>${brl(plan.priceBRL)}</strong> por ${plan.days} dias, pagamento único (Pix, cartão ou boleto via Mercado Pago). Sem assinatura nem renovação automática.</p>
+    <ul class="small" style="margin:0 0 12px 18px"><li>Sem limite por aparelho/rede nas gerações</li><li>Respostas mais longas (capítulos mais completos)</li><li>Fila prioritária de provedores de IA, quando o servidor tiver</li></ul>
+    <p class="small muted">A licença chega nesta tela assim que o pagamento é confirmado. Seus livros continuam sendo só seus: nada disso exige conta.</p>
+    <div id="p-res" class="small" role="status" style="min-height:20px">${pend ? 'Há um pagamento em andamento neste navegador.' : ''}</div>
+    <div class="btn-row"><button type="button" class="btn sm" id="p-buy">Comprar o Passe Pro</button>${pend ? '<button type="button" class="btn-ghost sm" id="p-resume">Já paguei: verificar</button>' : ''}${close}</div>
+    <details style="margin-top:14px"><summary class="small">Já tenho uma licença</summary><label for="p-key">Licença</label><input type="text" id="p-key" autocomplete="off" spellcheck="false" placeholder="ESC-XXXX-XXXX-XXXX-XXXX"><div class="btn-row"><button type="button" class="btn-ghost sm" id="p-use">Ativar licença</button></div></details>
+    <p class="small muted" style="margin-top:12px">Ao comprar você concorda com os <a href="legal.html" target="_blank" rel="noopener" style="color:var(--gold)">termos e a política de privacidade</a>.</p>`;
+  }
+  const res = (t, bad) => { const r = $('#p-res'); if (r) { r.textContent = t; r.style.color = bad ? 'var(--rubric-light)' : 'var(--ok)'; } };
+  $('#p-close')?.addEventListener('click', () => dlg.close());
+  $('#p-buy')?.addEventListener('click', async (e) => {
+    e.target.disabled = true; res('Abrindo o pagamento…');
+    try { const j = await billing.startCheckout(); location.assign(j.url); } catch (err) { e.target.disabled = false; res(`✕ ${err.message}`, true); }
+  });
+  $('#p-resume')?.addEventListener('click', () => resumeOrder(pend, res));
+  $('#p-use')?.addEventListener('click', async () => {
+    const key = billing.normalizeLicense($('#p-key').value);
+    if (!billing.LICENSE_RE.test(key)) { res('Licença em formato inválido.', true); return; }
+    try { const r = await billing.checkLicense(key); if (!r.valid) { res('Licença inválida ou expirada.', true); return; } store.saveLicense(key); toast('Passe Pro ativado neste aparelho.'); dlg.close(); render(); } catch (err) { res(`✕ ${err.message}`, true); }
+  });
+  $('#p-check')?.addEventListener('click', async () => {
+    try { const r = await billing.checkLicense(lic); res(r.valid ? `✓ Válida até ${new Date(r.expiresAt).toLocaleDateString('pt-BR')}.` : '✕ Licença expirada ou revogada.', !r.valid); } catch (err) { res(`✕ ${err.message}`, true); }
+  });
+  $('#p-rm')?.addEventListener('click', async () => { if (!(await confirmDlg('Remover a licença deste aparelho? Guarde o código antes: ele é a única forma de reativar.', 'Remover'))) { openPro(); return; } store.saveLicense(''); toast('Licença removida deste aparelho.'); render(); });
+  dlg.onclick = null; dlg.oncancel = null;
+  if (!dlg.open) dlg.showModal();
+}
+
+/** Acompanha um pedido pendente (depois de voltar do Mercado Pago). */
+async function resumeOrder(id, res = () => {}) {
+  res('Confirmando o pagamento…');
+  try {
+    const o = await billing.waitForPayment(id, { tries: 40, every: 3000, onTick: (n) => res(`Aguardando a confirmação do pagamento… (${n})`) });
+    if (!o) { res('Ainda não confirmado. Pix e boleto podem levar alguns minutos: volte aqui e use “Já paguei: verificar”.', true); return false; }
+    store.saveLicense(o.license); billing.setPending('');
+    $('#dlg').close?.(); toast('Passe Pro ativado! Guarde sua licença em “Passe Pro”.'); render();
+    return true;
+  } catch (e) { res(`✕ ${e.message}`, true); if (e.code === 'not_found' || e.code === 'revoked') billing.setPending(''); return false; }
+}
+
 // ───────────── eventos ─────────────
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]'); if (!el || !root.contains(el) && !el.closest('header')) return;
@@ -430,12 +601,16 @@ document.addEventListener('click', (e) => {
 });
 $('#btnProjects').onclick = () => { save(true); S.view = 'projects'; render(); };
 $('#btnSettings').onclick = openSettings;
+$('#btnSync').onclick = openSync;
+$('#btnPro').onclick = openPro;
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { save(true); runSync(); } });
 
 root.addEventListener('input', (e) => {
   const t = e.target, p = cur(); if (!p) return;
   if (t.dataset.bind) { setPath(p, t.dataset.bind, t.dataset.num ? Math.min(20, Math.max(3, parseInt(t.value, 10) || 8)) : t.value); save(); if (t.dataset.bind === 'title') $('#projName').textContent = t.value; }
   else if (t.dataset.ch) { const c = p.chapters[+t.dataset.i]; c[t.dataset.ch] = t.value; save(); if (t.dataset.ch === 'text') { $('#wc').textContent = `${fmt(countWords(t.value))} palavras`; const b = $$badge(+t.dataset.i); if (b) { b.textContent = t.value.trim() ? fmt(countWords(t.value)) + ' pal.' : 'vazio'; b.classList.toggle('ok', !!t.value.trim()); } } else if (t.dataset.ch === 'title') { const s = $(`.ch-list [data-i="${t.dataset.i}"] .t`); if (s) s.textContent = `${+t.dataset.i + 1}. ${t.value}`; } }
   else if (t.dataset.cover) { p.cover[t.dataset.cover] = t.value; save(); drawCoverPreview(); }
+  else if (t.dataset.ex) { p.extras[t.dataset.ex] = t.value; save(); }
   else if (t.dataset.cpal !== undefined) { const pal = normalizeCover(p.cover).palette; pal[+t.dataset.cpal] = t.value; p.cover.palette = pal; save(); drawCoverPreview(); }
 });
 const $$badge = (i) => $(`.ch-list [data-i="${i}"] .badge`);
@@ -445,12 +620,21 @@ root.addEventListener('change', (e) => {
     t.files[0].text().then((txt) => { try { const n = store.importBackup(txt); toast(`${n} livro(s) importado(s).`); render(); } catch (err) { toast(err.message, true); } });
   } else if (t.dataset.bind && t.tagName === 'SELECT') { render(); }
   else if (t.dataset.cover === 'motif') drawCoverPreview();
+  else if (t.dataset.lo && cur()) { cur().layout[t.dataset.lo] = t.type === 'checkbox' ? t.checked : t.value; save(); }
 });
 window.addEventListener('beforeunload', () => save(true));
 
 // ───────────── início ─────────────
 (async function init() {
   S.backend = await detectBackend();
+  $('#btnSync').hidden = !S.backend.sync;
+  paintPro();
   render();
+  const q = new URLSearchParams(location.search), order = q.get('pedido');
+  if (order && /^[a-f0-9]{32}$/.test(order) && S.backend.billing) {
+    history.replaceState(null, '', location.pathname); billing.setPending(order); openPro();
+    resumeOrder(order, (t, bad) => { const r = $('#p-res'); if (r) { r.textContent = t; r.style.color = bad ? 'var(--rubric-light)' : 'var(--ok)'; } });
+  }
+  if (S.backend.sync && store.getSyncCfg()) runSync();
   if (new URLSearchParams(location.search).get('config')) openSettings();
 })();

@@ -5,9 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { chromium } from 'playwright';
 
-const PORT = 8799, DPORT = 8798;
+const PORT = 8799, DPORT = 8798, MPPORT = 8797;
+const MP_SECRET = 'segredo-e2e';
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'escriba-e2e-'));
 const SHOTS = process.env.SHOTS || '';
@@ -19,13 +21,35 @@ async function waitFor(url, ms = 60000) {
   throw new Error('timeout esperando ' + url);
 }
 
-const wr = spawn('npx', ['wrangler', 'dev', '-c', 'wrangler.e2e.toml', '--port', String(PORT), '--ip', '127.0.0.1'], { stdio: 'ignore', detached: true });
+// Mercado Pago falso: cria preferência, "paga" ao abrir o link (aprova e chama o webhook assinado) e devolve o comprador ao estúdio.
+const mpPays = {}; let mpSeq = 9000;
+const mpSrv = http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x');
+  const chunks = []; for await (const c of req) chunks.push(c);
+  const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString() || '{}') : {};
+  if (req.method === 'POST' && u.pathname === '/checkout/preferences') {
+    mpPays.pref = body; res.writeHead(201, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ id: 'p1', init_point: `http://127.0.0.1:${MPPORT}/pay?ref=${body.external_reference}`, sandbox_init_point: '' }));
+  }
+  if (u.pathname === '/pay') {
+    const id = ++mpSeq, ref = u.searchParams.get('ref');
+    mpPays[id] = { id, status: 'approved', currency_id: 'BRL', transaction_amount: mpPays.pref.items[0].unit_price, external_reference: ref };
+    const ts = String(Date.now()), rid = `rid-${id}`;
+    const sig = createHmac('sha256', MP_SECRET).update(`id:${id};request-id:${rid};ts:${ts};`).digest('hex');
+    await fetch(`${BASE}/api/billing/webhook?type=payment&data.id=${id}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-request-id': rid, 'x-signature': `ts=${ts},v1=${sig}` }, body: JSON.stringify({ type: 'payment', data: { id } }) });
+    res.writeHead(302, { location: `${BASE}/estudio.html?pedido=${ref}` }); return res.end();
+  }
+  const m = /^\/v1\/payments\/(\d+)$/.exec(u.pathname);
+  if (m && mpPays[m[1]]) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(mpPays[m[1]])); }
+  res.writeHead(404, { 'content-type': 'application/json' }); res.end('{}');
+}).listen(MPPORT, '127.0.0.1');
+const wr = spawn('npx', ['wrangler', 'dev', '-c', 'wrangler.e2e.toml', '--port', String(PORT), '--ip', '127.0.0.1', '--var', 'MP_ACCESS_TOKEN:e2e-fake-token', '--var', `MP_WEBHOOK_SECRET:${MP_SECRET}`, '--var', `MP_API_BASE:http://127.0.0.1:${MPPORT}`], { stdio: 'ignore', detached: true });
 // servidor estático sem API (simula GitHub Pages)
 const staticSrv = http.createServer((req, res) => {
   const p = path.join('public', decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
   fs.readFile(p, (err, buf) => { if (err) { res.writeHead(404); res.end('nf'); return; } const ext = path.extname(p); res.writeHead(200, { 'content-type': { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[ext] || 'application/octet-stream' }); res.end(buf); });
 }).listen(DPORT, '127.0.0.1');
-const cleanup = () => { try { process.kill(-wr.pid); } catch { /* já saiu */ } staticSrv.close(); };
+const cleanup = () => { try { process.kill(-wr.pid); } catch { /* já saiu */ } staticSrv.close(); mpSrv.close(); };
 process.on('exit', cleanup);
 
 let browser;
@@ -39,6 +63,7 @@ try {
   page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_(NAME|INTERNET|CONNECTION|BLOCKED|FAILED|TUNNEL)|Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
   page.on('dialog', (d) => d.dismiss());
   const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, n + '.png'), fullPage: true }); };
+  const dlCard = async (n) => { const card = page.locator('.exp', { has: page.getByRole('heading', { name: n, exact: true }) }); const [d] = await Promise.all([page.waitForEvent('download', { timeout: 40000 }), card.getByRole('button').click()]); const f = path.join(OUT, d.suggestedFilename()); await d.saveAs(f); return f; };
   const dl = async (btnText) => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.getByRole('button', { name: btnText }).click()]); const f = path.join(OUT, d.suggestedFilename()); await d.saveAs(f); return f; };
 
   console.log('Landing');
@@ -150,6 +175,69 @@ try {
     const f = await dl('Baixar backup de tudo'); const j = JSON.parse(fs.readFileSync(f, 'utf8')); assert.equal(j.projects.length, 1);
     await page.locator('#importFile').setInputFiles(f);
     await page.waitForFunction(() => document.querySelectorAll('.proj-card').length === 2);
+  });
+  await step('revisão: verificações locais e revisão editorial por IA', async () => {
+    await page.getByRole('button', { name: 'Meus livros' }).click();
+    await page.getByRole('button', { name: 'Abrir' }).first().click();
+    await page.getByRole('button', { name: 'Revisão' }).first().click();
+    await page.getByRole('heading', { name: 'Revisão', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Revisar o livro com IA' }).click();
+    await page.getByRole('button', { name: 'Revisar de novo' }).waitFor({ timeout: 30000 });
+    assert.match(await page.locator('main, #root').first().innerText(), /Revisão feita em/);
+    await shot('04-revisao');
+  });
+  await step('diagramação: formato, capitular, dedicatória e arquivos refletem a escolha', async () => {
+    await page.getByRole('button', { name: 'Exportar' }).first().click();
+    await page.locator('#lo-trim').selectOption('5x8');
+    await page.locator('#lo-orn').selectOption('linha');
+    await page.locator('#ex-ded').fill('Para quem lê até o fim.');
+    await shot('05-diagramacao');
+    const pdf = await dlCard('PDF'); const buf = fs.readFileSync(pdf);
+    assert.equal(buf.subarray(0, 4).toString(), '%PDF');
+    const mb = buf.toString('latin1').match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/);
+    assert.ok(mb && Math.abs(parseFloat(mb[1]) - 360) < 2 && Math.abs(parseFloat(mb[2]) - 576) < 2, 'PDF deve ter 5x8 pol (360x576 pt): ' + (mb && mb.slice(1)));
+    const epub = await dlCard('EPUB'); assert.match(execFileSync('unzip', ['-p', epub, 'OEBPS/dedication.xhtml'], { encoding: 'utf8' }), /Para quem lê até o fim/);
+  });
+  await step('Passe Pro: compra (Mercado Pago falso) → webhook → licença ativada no navegador', async () => {
+    await page.goto(BASE + '/estudio.html');
+    await page.locator('#btnPro').waitFor({ state: 'visible' });
+    await page.locator('#btnPro').click();
+    assert.match(await page.locator('#dlg').innerText(), /R\$\s?19,90/);
+    await page.getByRole('button', { name: 'Comprar o Passe Pro' }).click();
+    await page.waitForFunction(() => /ESC(-[A-Z2-9]{4}){4}/.test(localStorage.getItem('escriba.v1.license') || ''), null, { timeout: 30000 });
+    assert.equal(await page.locator('#btnPro').innerText(), 'Pro ✓');
+    await page.locator('#btnPro').click();
+    await page.getByRole('heading', { name: 'Passe Pro ativo' }).waitFor();
+    await page.getByRole('button', { name: 'Verificar validade' }).click();
+    await page.getByText(/Válida até/).waitFor();
+    await page.getByRole('button', { name: 'Fechar' }).click();
+  });
+  await step('sincronização: dois aparelhos trocam livros cifrados com o mesmo código', async () => {
+    const c1 = await browser.newContext({ viewport: { width: 1280, height: 900 } }), c2 = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+      const a = await c1.newPage(), b = await c2.newPage();
+      await a.goto(BASE + '/estudio.html');
+      await a.getByRole('button', { name: 'Novo ebook' }).first().click();
+      await a.getByLabel('Sobre o que é o seu ebook?').fill('Livro sincronizado entre aparelhos');
+      await a.locator('#btnSync').click();
+      await a.getByRole('button', { name: 'Gerar meu código' }).click();
+      const code = (await a.locator('.copy-box').innerText()).trim();
+      assert.match(code, /^([A-Z2-9]{5}-){4}[A-Z2-9]{5}$/);
+      await a.locator('#y-ok').check(); await a.locator('#y-start').click();
+      await a.waitForFunction(() => !document.querySelector('#dlg').open, null, { timeout: 30000 });
+      await b.goto(BASE + '/estudio.html');
+      await b.locator('#btnSync').click();
+      await b.locator('#y-code').fill(code); await b.locator('#y-join').click();
+      await b.waitForFunction(() => !document.querySelector('#dlg').open, null, { timeout: 30000 });
+      await b.getByRole('button', { name: 'Meus livros' }).click();
+      await b.locator('.proj-card').first().waitFor();
+      assert.match(await b.locator('.proj-card').first().innerText(), /Livro sincronizado/);
+      // código errado não conecta
+      const c3 = await browser.newContext(); const d = await c3.newPage(); await d.goto(BASE + '/estudio.html');
+      await d.locator('#btnSync').click(); await d.locator('#y-code').fill('AAAAA-BBBBB-CCCCC-DDDDD-EEEEE'); await d.locator('#y-join').click();
+      await d.locator('#y-res').getByText(/✕/).waitFor({ timeout: 20000 });
+      await c3.close();
+    } finally { await c1.close(); await c2.close(); }
   });
   await step('XSS: conteúdo malicioso é tratado como texto', async () => {
     await page.evaluate(() => { window.__xss = 0; });

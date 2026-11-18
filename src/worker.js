@@ -5,20 +5,12 @@
 // Opcionalmente o usuário envia a PRÓPRIA chave no cabeçalho x-user-api-key (usada só na chamada, nunca armazenada).
 
 import { callProvider, ProviderError, PROVIDERS, DEFAULT_ORDER } from '../public/js/providers.js';
+import { json, fail, ipOf, makeLimiter } from './util.js';
+import { handleSync } from './sync.js';
+import { handleBilling, billingEnabled, planInfo, licenseStatus } from './billing.js';
 
-const LIMITS = { body: 200_000, system: 6_000, message: 60_000, messages: 8, maxTokens: 4_096 };
-const hits = new Map(); // limitador best-effort em memória (por isolate)
-
-const baseHeaders = {
-  'cache-control': 'no-store',
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'no-referrer',
-};
-
-function json(data, status = 200, extra = {}) {
-  return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...baseHeaders, ...extra } });
-}
-const fail = (status, code, message, extra) => json({ error: { code, message } }, status, extra);
+const LIMITS = { body: 200_000, system: 6_000, message: 60_000, messages: 8, maxTokens: 4_096, maxTokensPro: 8_192 };
+const rate = makeLimiter(600_000);
 
 function corsHeaders(request, env) {
   const origin = request.headers.get('origin');
@@ -29,8 +21,8 @@ function corsHeaders(request, env) {
   if (sameOrigin || allowed.includes('*') || allowed.includes(origin)) {
     return {
       'access-control-allow-origin': origin,
-      'access-control-allow-headers': 'content-type, x-user-api-key, x-access-code',
-      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'content-type, x-user-api-key, x-access-code, x-sync-token, x-license',
+      'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'access-control-max-age': '86400',
       vary: 'origin',
     };
@@ -38,15 +30,7 @@ function corsHeaders(request, env) {
   return null; // origem não permitida
 }
 
-function rateLimited(ip, env) {
-  const max = parseInt(env.RATE_LIMIT_PER_10MIN || '60', 10);
-  const now = Date.now();
-  const arr = (hits.get(ip) || []).filter((t) => now - t < 600_000);
-  arr.push(now);
-  hits.set(ip, arr);
-  if (hits.size > 5000) for (const [k, v] of hits) if (!v.length || now - v[v.length - 1] > 600_000) hits.delete(k);
-  return arr.length > max;
-}
+const rateLimited = (ip, env) => rate(ip, parseInt(env.RATE_LIMIT_PER_10MIN || '60', 10));
 
 export function serverProviders(env) {
   const out = [];
@@ -58,9 +42,9 @@ export function serverProviders(env) {
   return out;
 }
 
-function orderedProviders(env) {
+function orderedProviders(env, pro = false) {
   const avail = new Set(serverProviders(env));
-  const custom = String(env.PROVIDER_ORDER || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const custom = String((pro && env.PROVIDER_ORDER_PRO) || env.PROVIDER_ORDER || '').split(',').map((s) => s.trim()).filter(Boolean);
   const order = [...(custom.length ? custom : DEFAULT_ORDER), 'mock'];
   return order.filter((id, i) => avail.has(id) && order.indexOf(id) === i);
 }
@@ -81,8 +65,11 @@ async function handleGenerate(request, env) {
   if (env.ACCESS_CODE && request.headers.get('x-access-code') !== env.ACCESS_CODE) {
     return fail(401, 'access_code', 'Código de acesso inválido ou ausente.');
   }
-  const ip = request.headers.get('cf-connecting-ip') || 'local';
-  if (rateLimited(ip, env)) return fail(429, 'rate_limited', 'Muitas requisições. Aguarde alguns minutos.', { 'retry-after': '120' });
+  const ip = ipOf(request);
+  const license = request.headers.get('x-license');
+  const pro = license ? (await licenseStatus(env, license)).valid : false;
+  // Pro: sem o limite por IP do plano gratuito (mantém só um teto alto de segurança)
+  if (pro ? rate(`pro:${ip}`, 600) : rateLimited(ip, env)) return fail(429, 'rate_limited', 'Muitas requisições. Aguarde alguns minutos.', { 'retry-after': '120' });
 
   const len = parseInt(request.headers.get('content-length') || '0', 10);
   if (len > LIMITS.body) return fail(413, 'too_large', 'Requisição grande demais.');
@@ -100,7 +87,7 @@ async function handleGenerate(request, env) {
     task: typeof body.task === 'string' ? body.task.slice(0, 24) : '',
     system: body.system,
     messages: body.messages.map((m) => ({ role: m.role, content: m.content })),
-    maxTokens: Math.min(Math.max(parseInt(body.maxTokens, 10) || 1500, 64), LIMITS.maxTokens),
+    maxTokens: Math.min(Math.max(parseInt(body.maxTokens, 10) || 1500, 64), pro ? LIMITS.maxTokensPro : LIMITS.maxTokens),
     temperature: Math.min(Math.max(Number(body.temperature ?? 0.7), 0), 1.2),
     model: body.model || undefined,
     env,
@@ -119,7 +106,7 @@ async function handleGenerate(request, env) {
     } catch (e) { return providerFail(e); }
   }
 
-  const avail = orderedProviders(env);
+  const avail = orderedProviders(env, pro);
   if (!avail.length) return fail(503, 'not_configured', 'Nenhum provedor de IA configurado neste servidor. Configure um secret (ex.: GROQ_API_KEY) ou use sua própria chave.');
 
   let chain;
@@ -169,8 +156,14 @@ export default {
           ok: true,
           version: '1.0.0',
           needsAccessCode: Boolean(env.ACCESS_CODE),
+          sync: Boolean(env.SYNC),
+          billing: billingEnabled(env) ? planInfo(env) : null,
           providers: serverProviders(env).map((id) => ({ id, label: PROVIDERS[id].label, model: (PROVIDERS[id].envModel && env[PROVIDERS[id].envModel]) || PROVIDERS[id].defaultModel })),
         });
+      } else if (url.pathname.startsWith('/api/billing/')) {
+        res = await handleBilling(request, env, url);
+      } else if (url.pathname.startsWith('/api/sync/')) {
+        res = await handleSync(request, env, url);
       } else if (url.pathname === '/api/generate' && request.method === 'POST') {
         res = await handleGenerate(request, env);
       } else {

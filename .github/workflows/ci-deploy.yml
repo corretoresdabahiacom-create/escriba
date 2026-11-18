@@ -72,13 +72,26 @@ jobs:
           cache: npm
       - run: npm ci
         if: steps.creds.outputs.ok == 'true'
-      - name: Deploy no Cloudflare Workers
+      - name: "Deploy no Cloudflare Workers (com KV: sincronização e cobrança)"
+        id: deploy
         if: steps.creds.outputs.ok == 'true'
+        continue-on-error: true
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
+      - name: Deploy sem KV (plano B)
+        if: steps.creds.outputs.ok == 'true' && steps.deploy.outcome == 'failure'
+        run: |
+          echo "::warning title=Deploy sem sincronização/cobrança::O deploy com KV falhou (o token da API precisa de 'Workers KV Storage: Edit'). Publicando sem KV; veja docs/DEPLOY.md."
+          python3 - <<'PY'
+          import re
+          s = open('wrangler.toml').read()
+          s = re.sub(r'\[\[kv_namespaces\]\]\nbinding = "SYNC"\n', '', s)
+          open('wrangler.nokv.toml', 'w').write(s)
+          PY
+          CLOUDFLARE_API_TOKEN="$CF_TOKEN" CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT" npx wrangler deploy --config wrangler.nokv.toml
 
   deploy-pages:
     needs: test

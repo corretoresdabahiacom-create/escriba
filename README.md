@@ -12,9 +12,12 @@ Grátis, **sem cadastro e sem cartão**. Os livros ficam no navegador do autor (
 | Briefing | tema, público, tom, idioma (pt-BR/en/es), nº e tamanho dos capítulos, observações, autor |
 | Estrutura | IA propõe título + capítulos; você edita, reordena, adiciona, remove e aprova |
 | Capítulos | gerar um a um ou todos os pendentes (com "parar"); editor Markdown + pré-visualização; reescrever com instrução; desfazer; resumo automático p/ coerência |
+| Revisão | verificações locais instantâneas (capítulo cortado/curto, repetição, emojis, promessas, "checar fato") + revisão editorial por IA com correção por apontamento |
 | Capa | 4 modelos, 6 motivos, cores editáveis, sugestão por IA; PNG 1600×2560 (proporção KDP) |
 | Publicação | 5 títulos, 7 palavras-chave, categorias e descrição (limites da KDP com contadores), kit de venda (headline, benefícios, FAQ, posts) |
-| Exportar | **EPUB 3** (formato aceito pela KDP), **PDF** 6×9" com sumário paginado, **DOCX**, HTML, Markdown, backup JSON, checklist de prontidão |
+| Exportar | **EPUB 3** (formato aceito pela KDP), **PDF** e **DOCX** nos formatos 6×9", 5,5×8,5" e 5×8" (capitular, ornamentos, recuo/justificação opcionais, folha de rosto, direitos, dedicatória, sumário paginado, numeração a partir do cap. 1), HTML, Markdown, backup JSON, checklist de prontidão |
+| Sincronização (opcional) | entre aparelhos **sem conta**: código de 125 bits → chave AES-GCM gerada no navegador; o servidor só guarda dados cifrados (Workers KV). Mescla por livro (mais recente vence) com exclusões propagadas |
+| Passe Pro (opcional) | pagamento único de 30 dias via Mercado Pago (Pix, cartão, boleto); gera licença `ESC-XXXX-…` guardada no navegador; libera limite por IP, respostas mais longas e fila de provedores própria |
 | Segurança | saída da IA sempre escapada (sem `innerHTML` com conteúdo da IA), CSP, validação/limites no servidor, chaves só em secrets ou na sessão |
 
 ## Arquitetura
@@ -51,7 +54,7 @@ Sem chaves, abra o estúdio e use **Configurações de IA** para colar a sua (mo
 ## Testes
 
 ```bash
-npm test                 # unitários: parsers, ZIP, EPUB, DOCX, PDF, Worker (validação, CORS, rate limit, fallback)
+npm test                 # unitários: parsers, ZIP, EPUB, DOCX, PDF, qualidade/lint, sincronização (criptografia, mescla, 2 aparelhos), cobrança (MP simulado), Worker
 npx playwright install chromium
 npm run test:e2e         # sobe o Worker com provedor mock e conduz o estúdio num navegador real
 ```
@@ -67,7 +70,9 @@ Veja [`docs/DEPLOY.md`](docs/DEPLOY.md). Resumo: a cada push na `main`, o workfl
 
 - As cotas gratuitas de IA são pequenas e variam por provedor; um livro de 8 capítulos usa ~10 requisições.
 - O limitador de taxa do Worker é por instância (best-effort). Para uso público intenso, defina `ACCESS_CODE` ou use um rate limit da Cloudflare.
-- O PDF/EPUB têm diagramação funcional, não editorial; para acabamento refinado leve o DOCX a um diagramador (Atticus, Vellum, Reedsy Studio…).
+- A diagramação é bem cuidada, mas não substitui um diagramador: a justificação do PDF não hifeniza (por isso vem desligada por padrão) e o DOCX não tem letra capitular. Para acabamento editorial leve o DOCX a Atticus, Vellum, Reedsy Studio…
+- Qualidade do texto depende do modelo gratuito usado; a revisão automática aponta problemas, não garante fatos. Revise números, nomes e fontes.
 - Kit KDP/venda: sugestões a partir do tema, **sem dados reais de vendas**. Valide no painel da Amazon. Revise o texto gerado e declare o uso de IA ao publicar na KDP.
-- Pagamentos/planos pagos não foram implementados (o protótipo anunciava preços fictícios).
+- **Cobrança não foi testada com o Mercado Pago real**: os testes usam um MP simulado (assinatura do webhook, idempotência, reembolso, limites). Faça uma compra de teste no sandbox antes de divulgar. O preço padrão (R$ 19,90 por 30 dias) é uma suposição: ajuste `PRO_PRICE_BRL`/`PRO_DAYS`. `public/legal.html` é um modelo e precisa de revisão jurídica; emissão de nota fiscal não está incluída.
+- Sincronização/licenças usam Workers KV (consistência eventual; plano gratuito ≈ 1.000 gravações/dia). Quem perder o código de sincronização perde a cópia na nuvem.
 - Conteúdo salvo apenas no navegador: limpar os dados do site apaga os livros. Faça backup.

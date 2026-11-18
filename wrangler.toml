@@ -12,6 +12,12 @@ run_worker_first = ["/api/*"]
 [ai]
 binding = "AI"
 
+# Sincronização entre aparelhos e cobrança (Passe Pro): guardam dados cifrados/licenças no KV.
+# Sem "id": o wrangler cria o namespace sozinho no primeiro deploy (o token da API precisa de "Workers KV Storage: Edit").
+# Se não quiser esses recursos, apague este bloco: o Escriba funciona igual, só sem sincronização/cobrança.
+[[kv_namespaces]]
+binding = "SYNC"
+
 [vars]
 # Ordem de preferência quando o cliente pede "auto" (só entram os provedores com chave/binding configurados).
 PROVIDER_ORDER = "groq,gemini,openrouter,workersai,anthropic"
@@ -22,3 +28,7 @@ RATE_LIMIT_PER_10MIN = "60"
 # Segredos (NÃO coloque aqui — use `npx wrangler secret put NOME` ou o painel):
 #   GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY, ACCESS_CODE (opcional)
 # Modelos opcionais: GROQ_MODEL, GEMINI_MODEL, OPENROUTER_MODEL, ANTHROPIC_MODEL, WORKERS_AI_MODEL
+
+# Cobrança opcional (Mercado Pago). Segredos: MP_ACCESS_TOKEN (obrigatório para ativar) e MP_WEBHOOK_SECRET (recomendado).
+# Variáveis (opcionais): PUBLIC_URL (https://seu-dominio), PRO_PRICE_BRL (padrão 19.90), PRO_DAYS (padrão 30), PRO_NAME,
+# PROVIDER_ORDER_PRO (ordem de provedores para quem tem licença), MP_SANDBOX ("1" usa o checkout de teste).
