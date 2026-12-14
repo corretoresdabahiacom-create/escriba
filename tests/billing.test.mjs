@@ -107,3 +107,25 @@ test('sem segredo de webhook ainda exige confirmação na API do MP; falha do MP
     assert.equal((await call(env, '/api/billing/order/xyz')).status, 400);
   } finally { mp.restore(); }
 });
+
+test('checkout registra a versão dos termos aceita no pedido e a mantém após o pagamento', async () => {
+  const env = mkEnv();
+  const mp = fakeMp();
+  try {
+    const co = await (await call(env, '/api/billing/checkout', { method: 'POST', body: { termsVersion: '2026-12-14' } })).json();
+    const rec = JSON.parse(env.SYNC._m.get(`order:${co.order}`));
+    assert.equal(rec.terms.version, '2026-12-14'); assert.ok(rec.terms.acceptedAt > 0);
+    mp.restore();
+    const mp2 = fakeMp({ 555001: pay(555001, co.order) });
+    try { assert.equal((await hook(env, '555001')).status, 200); } finally { mp2.restore(); }
+    const paid = JSON.parse(env.SYNC._m.get(`order:${co.order}`));
+    assert.equal(paid.status, 'paid'); assert.equal(paid.terms.version, '2026-12-14');
+    // versão inválida não é registrada; checkout sem corpo continua funcionando
+    const mp3 = fakeMp();
+    try {
+      const bad = await (await call(env, '/api/billing/checkout', { method: 'POST', body: { termsVersion: '<script>' } })).json();
+      assert.equal(JSON.parse(env.SYNC._m.get(`order:${bad.order}`)).terms, null);
+      assert.equal((await call(env, '/api/billing/checkout', { method: 'POST' })).status, 200);
+    } finally { mp3.restore(); }
+  } finally { mp.restore(); }
+});

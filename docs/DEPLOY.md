@@ -38,7 +38,7 @@ Para ativar a cobrança (Mercado Pago, só funciona com KV):
 4. Opcional (`[vars]`): `PUBLIC_URL` (domínio https usado nos retornos), `PRO_PRICE_BRL` (19.90), `PRO_DAYS` (30), `PRO_NAME`, `PROVIDER_ORDER_PRO`, `MP_SANDBOX=1`.
 5. Faça uma compra de teste e confira que a licença aparece no estúdio (botão **Pro**).
 
-O servidor nunca confia no corpo do webhook: ele valida a assinatura (se houver segredo) e **reconsulta o pagamento na API do Mercado Pago** com o seu token; só então cria a licença (idempotente; reembolso/chargeback revoga). Antes de cobrar de verdade: revise `public/legal.html`, informe CNPJ/CPF e contato, e veja a emissão de nota fiscal e o direito de arrependimento (CDC, art. 49).
+O servidor nunca confia no corpo do webhook: ele valida a assinatura (se houver segredo) e **reconsulta o pagamento na API do Mercado Pago** com o seu token; só então cria a licença (idempotente; reembolso/chargeback revoga). Antes de cobrar de verdade: preencha `public/js/empresa.js` (razão social, CNPJ, endereço, e-mail), revise `public/termos.html` e `public/privacidade.html` (veja `docs/CONFORMIDADE.md`), e veja a emissão de nota fiscal e o direito de arrependimento (CDC, art. 49).
 
 Se o deploy automático estiver sem os secrets, o job apenas emite um aviso e **não falha**.
 

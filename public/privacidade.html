@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Política de privacidade e cookies — Escriba</title>
+<meta name="description" content="Como o Escriba trata seus dados: o que é coletado, para quê, com quem é compartilhado, por quanto tempo e como exercer seus direitos (LGPD).">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<main class="legal-page" id="conteudo">
+<p><a href="index.html">← Escriba</a></p>
+<h1>Política de privacidade e cookies</h1>
+<p class="small">Versão de 14 de dezembro de 2026. Vale para o site, o estúdio e a API do Escriba.</p>
+
+<h2 id="controlador">1. Quem é responsável pelos seus dados</h2>
+<p>O controlador dos dados pessoais tratados no Escriba é <strong data-empresa="razaoSocial">[RAZÃO SOCIAL]</strong>, inscrita no CNPJ <span data-empresa="cnpj">[CNPJ]</span>, com endereço em <span data-empresa="endereco">[ENDEREÇO COMPLETO]</span>.</p>
+<p>Encarregado pelo tratamento de dados (LGPD, art. 41): <span data-empresa="encarregado">[NOME DO ENCARREGADO DE DADOS]</span>, pelo e-mail <a data-empresa-mail>[E-MAIL DE CONTATO]</a>.</p>
+
+<h2 id="resumo">2. Resumo</h2>
+<ul>
+<li>Não há conta, cadastro, nome, e-mail nem telefone para usar o Escriba.</li>
+<li>Seus livros ficam no seu navegador. Só saem dele quando você pede para a IA gerar um texto, quando liga a sincronização (cifrada) ou quando você mesmo baixa um arquivo.</li>
+<li>Não usamos cookies, Google Analytics, Meta Pixel nem qualquer outra ferramenta de rastreamento ou publicidade.</li>
+<li>Na compra do Passe Pro, os dados de pagamento ficam com o Mercado Pago. Nós guardamos só os números do pedido e do pagamento e a validade da licença.</li>
+</ul>
+
+<h2 id="dados">3. Quais dados tratamos, para quê e por quanto tempo</h2>
+<table>
+<thead><tr><th scope="col">Dado</th><th scope="col">Para quê</th><th scope="col">Base legal (LGPD, art. 7º)</th><th scope="col">Onde fica e por quanto tempo</th></tr></thead>
+<tbody>
+<tr><td>Livros, briefing, capítulos, capa e preferências</td><td>Fazer o estúdio funcionar</td><td>Execução do serviço pedido por você (inciso V)</td><td>Só no seu navegador, até você apagar. Nós não recebemos uma cópia.</td></tr>
+<tr><td>Texto enviado para a IA (trechos do briefing, da estrutura, de resumos e do capítulo em edição)</td><td>Gerar a resposta que você pediu</td><td>Execução do serviço (inciso V)</td><td>Passa pelo servidor do Escriba e pelo provedor de IA durante a geração. O Escriba não grava esse texto. Cada provedor tem sua própria política de retenção (seção 4).</td></tr>
+<tr><td>Sua chave de API própria, se você colar uma</td><td>Chamar o provedor de IA com a sua cota</td><td>Execução do serviço (inciso V)</td><td>No seu navegador: só enquanto a aba estiver aberta, ou até você apagar, se marcar “Lembrar a chave”. É enviada ao provedor a cada geração e não é gravada no servidor.</td></tr>
+<tr><td>Endereço IP</td><td>Limitar abusos e excesso de requisições</td><td>Legítimo interesse em manter o serviço seguro (inciso IX)</td><td>Na memória do servidor por cerca de 10 minutos. Não é gravado em banco de dados pelo Escriba. A Cloudflare, que hospeda o serviço, também processa o IP para entregar e proteger o site (seção 4).</td></tr>
+<tr><td>Cópia sincronizada dos livros (opcional)</td><td>Levar seus livros a outro aparelho</td><td>Execução do serviço (inciso V)</td><td>Cifrada no seu aparelho antes de sair dele; o servidor guarda só dados ilegíveis e não conhece o seu código. Apagada após cerca de 13 meses sem uso, ou na hora em “Apagar cópia na nuvem”.</td></tr>
+<tr><td>Pedido do Passe Pro: número do pedido, número do pagamento, datas, validade, versão dos termos aceita</td><td>Liberar a licença, provar a compra e o aceite, atender reembolsos</td><td>Execução de contrato (inciso V) e cumprimento de obrigação legal (inciso II)</td><td>Pedido não pago: 7 dias. Pedido pago: 90 dias no servidor do Escriba. Licença: até 60 dias depois de vencer. [REVISAR: prazo de guarda exigido para fins fiscais e de defesa do consumidor]</td></tr>
+<tr><td>Dados do pagador (nome, CPF, e-mail, cartão, Pix ou boleto)</td><td>Processar o pagamento</td><td>Execução de contrato (inciso V)</td><td>Coletados e guardados pelo Mercado Pago, conforme a política dele. O Escriba não recebe esses dados.</td></tr>
+<tr><td>Mensagens que você nos envia por e-mail</td><td>Responder pedidos, reembolsos e solicitações de titular</td><td>Execução de contrato e exercício de direitos (incisos V e VI)</td><td>Na caixa de e-mail do responsável, pelo tempo necessário para atender e comprovar o atendimento.</td></tr>
+</tbody>
+</table>
+<p>Não usamos seus livros nem seus textos para treinar modelos, criar perfis, fazer publicidade ou tomar decisões automatizadas sobre você.</p>
+
+<h2 id="compartilhamento">4. Com quem os dados são compartilhados</h2>
+<p>Só com os prestadores necessários para o serviço funcionar, que atuam como operadores ou como controladores independentes dos dados que coletam:</p>
+<ul>
+<li><strong>Cloudflare</strong> (hospedagem do site e da API, Workers KV e Workers AI).</li>
+<li><strong>Provedores de IA</strong>, conforme o que o servidor estiver usando ou o que você escolher nas configurações: Groq, Google (Gemini), OpenRouter, Anthropic (Claude) e Cloudflare Workers AI. Recebem o texto da geração.</li>
+<li><strong>Mercado Pago</strong>, só se você comprar o Passe Pro.</li>
+<li><strong>Google Fonts</strong>: as fontes do site são carregadas dos servidores do Google, que recebem o seu IP e o tipo de navegador ao abrir a página. [REVISAR: hospedar as fontes no próprio site evita essa transferência]</li>
+</ul>
+<p>Esses prestadores podem processar dados fora do Brasil, em especial nos Estados Unidos. A transferência ocorre para executar o serviço que você pediu (LGPD, art. 33, inciso IX) e com as garantias contratuais de cada um. [REVISAR com advogado]</p>
+<p>Não vendemos nem alugamos dados. Podemos entregar informações a autoridades quando a lei ou uma ordem judicial exigir.</p>
+
+<h2 id="cookies">5. Cookies e armazenamento local</h2>
+<p><strong>O Escriba não grava cookies</strong> e não carrega Google Analytics, Meta Pixel, Hotjar, PostHog nem qualquer ferramenta de análise ou publicidade. Por isso não há banner de consentimento: não há nada opcional para ligar ou desligar.</p>
+<p>Para funcionar sem conta, o estúdio usa o armazenamento local do navegador (<code>localStorage</code> e <code>sessionStorage</code>). Esses dados ficam só no seu aparelho e não são enviados a ninguém por estarem ali. Todos são necessários para o recurso que você usa:</p>
+<table>
+<thead><tr><th scope="col">Nome</th><th scope="col">O que guarda</th><th scope="col">Duração</th></tr></thead>
+<tbody>
+<tr><td><code>escriba.v1.projects</code></td><td>Seus livros</td><td>Até você apagar</td></tr>
+<tr><td><code>escriba.v1.tombstones</code></td><td>Livros excluídos, para a exclusão chegar aos outros aparelhos sincronizados</td><td>Até você apagar</td></tr>
+<tr><td><code>escriba.v1.settings</code></td><td>Provedor e modelo de IA escolhidos</td><td>Até você apagar</td></tr>
+<tr><td><code>escriba.v1.apikey</code></td><td>Sua chave de API própria, se você colar uma</td><td>Até fechar a aba (ou até você apagar, se marcar “Lembrar”)</td></tr>
+<tr><td><code>escriba.v1.sync</code></td><td>Seu código de sincronização e a data da última sincronização</td><td>Até desconectar o aparelho</td></tr>
+<tr><td><code>escriba.v1.license</code></td><td>A licença do Passe Pro</td><td>Até você remover</td></tr>
+<tr><td><code>escriba.v1.pendingOrder</code></td><td>Número de um pagamento em andamento</td><td>Até o pagamento ser confirmado</td></tr>
+<tr><td><code>escriba.v1.termsAccepted</code></td><td>Versão e data dos termos aceitos na compra</td><td>Até você apagar</td></tr>
+<tr><td><code>escriba.v1.avisoDados</code></td><td>Que você já leu o aviso sobre dados do estúdio</td><td>Até você apagar</td></tr>
+</tbody>
+</table>
+<p>Para apagar tudo, use a opção de limpar os dados do site nas configurações do navegador. Atenção: isso apaga os livros deste aparelho; baixe um backup antes (“Meus livros” → “Baixar backup de tudo”).</p>
+<p>Se um dia o Escriba passar a usar ferramentas de análise ou publicidade, esta política será atualizada e elas só serão ativadas depois do seu consentimento, dado em um aviso próprio que permita recusar.</p>
+
+<h2 id="seguranca">6. Segurança</h2>
+<ul>
+<li>As chaves dos provedores ficam em segredos do servidor e nunca chegam ao navegador.</li>
+<li>A sincronização usa criptografia AES-GCM feita no seu aparelho; sem o seu código, nem nós conseguimos ler os livros sincronizados.</li>
+<li>O site usa HTTPS, política de segurança de conteúdo (CSP) e limites de tamanho e de frequência nas requisições.</li>
+<li>Pagamentos são feitos no ambiente do Mercado Pago; o Escriba não vê dados de cartão.</li>
+</ul>
+<p>Se houver um incidente de segurança que possa causar risco ou dano relevante, avisaremos a ANPD e as pessoas afetadas, como manda o art. 48 da LGPD.</p>
+
+<h2 id="direitos">7. Seus direitos</h2>
+<p>Pela LGPD (art. 18), você pode pedir: confirmação de que tratamos seus dados, acesso a eles, correção, anonimização, bloqueio ou eliminação de dados desnecessários, portabilidade, informação sobre com quem foram compartilhados, e revogação de consentimento quando ele for a base legal. Também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
+<p>Como não há conta, a maior parte dos dados está com você e pode ser apagada no próprio aparelho: exclua livros em “Meus livros”, apague a cópia sincronizada em “Sincronizar” → “Apagar cópia na nuvem” e remova a licença em “Pro ✓” → “Remover deste aparelho”.</p>
+<p>Para os dados de pedidos e pagamentos, escreva para <a data-empresa-mail>[E-MAIL DE CONTATO]</a> informando o código da licença ou o número do pedido. Respondemos em até 15 dias. Alguns registros podem ter de ser mantidos para cumprir obrigações legais.</p>
+
+<h2 id="menores">8. Crianças e adolescentes</h2>
+<p>O Escriba não é direcionado a menores de 18 anos e não coleta dados de forma intencional sobre crianças. A compra do Passe Pro deve ser feita por um adulto. Não inclua dados pessoais de crianças nos textos enviados à IA.</p>
+
+<h2 id="alteracoes">9. Mudanças nesta política</h2>
+<p>Podemos atualizar esta política. A data da versão fica no topo da página. Mudanças relevantes serão avisadas no site antes de valerem.</p>
+
+<h2 id="contato">10. Contato</h2>
+<p><span data-empresa="razaoSocial">[RAZÃO SOCIAL]</span> · CNPJ <span data-empresa="cnpj">[CNPJ]</span> · <span data-empresa="endereco">[ENDEREÇO COMPLETO]</span> · <a data-empresa-mail>[E-MAIL DE CONTATO]</a></p>
+<p class="note small">Rascunho para revisão jurídica. Confira os prazos de guarda, as bases legais e as transferências internacionais com um advogado antes de cobrar de usuários reais.</p>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <div>© 2026 <span data-empresa="marca">Escriba</span> · <span data-empresa="razaoSocial">[RAZÃO SOCIAL]</span> · CNPJ <span data-empresa="cnpj">[CNPJ]</span><br><span data-empresa="endereco">[ENDEREÇO COMPLETO]</span> · <a data-empresa-mail>[E-MAIL DE CONTATO]</a></div>
+    <nav class="legal-links" aria-label="Informações legais"><a href="termos.html">Termos de uso</a><a href="privacidade.html">Privacidade e cookies</a><a href="termos.html#reembolso">Reembolso</a><a href="index.html#duvidas">Dúvidas</a></nav>
+  </div>
+</footer>
+<script type="module" src="js/rodape.js"></script>
+</body>
+</html>

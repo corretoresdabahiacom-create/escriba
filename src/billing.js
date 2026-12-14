@@ -65,7 +65,11 @@ async function checkout(request, env) {
   const id = randHex(16);
   const site = String(env.PUBLIC_URL || new URL(request.url).origin).replace(/\/+$/, '');
   const back = `${site}/estudio.html?pedido=${id}`;
-  await env.SYNC.put(`order:${id}`, JSON.stringify({ status: 'pending', createdAt: Date.now() }), { expirationTtl: 7 * 86400 });
+  // registro do aceite: versão dos Termos/Política marcada na caixa de confirmação antes de pagar (prova do consentimento)
+  const sent = await readJson(request, 2_000);
+  const termsVersion = String(sent.body?.termsVersion || '');
+  const terms = /^[\w.-]{1,32}$/.test(termsVersion) ? { version: termsVersion, acceptedAt: Date.now() } : null;
+  await env.SYNC.put(`order:${id}`, JSON.stringify({ status: 'pending', createdAt: Date.now(), terms }), { expirationTtl: 7 * 86400 });
   const pref = await mpFetch(env, '/checkout/preferences', {
     method: 'POST',
     body: JSON.stringify({
@@ -112,7 +116,7 @@ async function webhook(request, env, url) {
   const license = newLicense();
   const expiresAt = Date.now() + plan.days * DAY;
   await env.SYNC.put(`lic:${license}`, JSON.stringify({ order: orderId, paymentId: String(pay.id), createdAt: Date.now(), expiresAt }), { expirationTtl: (plan.days + 60) * 86400 });
-  await env.SYNC.put(`order:${orderId}`, JSON.stringify({ status: 'paid', license, expiresAt, paymentId: String(pay.id), createdAt: order.createdAt }), { expirationTtl: 90 * 86400 });
+  await env.SYNC.put(`order:${orderId}`, JSON.stringify({ status: 'paid', license, expiresAt, paymentId: String(pay.id), createdAt: order.createdAt, terms: order.terms || null }), { expirationTtl: 90 * 86400 });
   return json({ ok: true, paid: true });
 }
 

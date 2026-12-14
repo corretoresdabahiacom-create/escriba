@@ -202,9 +202,13 @@ try {
     await page.goto(BASE + '/estudio.html');
     await page.locator('#btnPro').waitFor({ state: 'visible' });
     await page.locator('#btnPro').click();
-    assert.match(await page.locator('#dlg').innerText(), /R\$\s?19,90/);
+    const proTxt = await page.locator('#dlg').innerText();
+    assert.match(proTxt, /R\$\s?19,90/); assert.match(proTxt, /não renova sozinho/); assert.match(proTxt, /Reembolso: em até 7 dias/);
+    assert.equal(await page.getByRole('button', { name: 'Comprar o Passe Pro' }).isDisabled(), true, 'compra deve exigir o aceite dos termos');
+    await page.locator('#p-terms').check();
     await page.getByRole('button', { name: 'Comprar o Passe Pro' }).click();
     await page.waitForFunction(() => /ESC(-[A-Z2-9]{4}){4}/.test(localStorage.getItem('escriba.v1.license') || ''), null, { timeout: 30000 });
+    assert.match(await page.evaluate(() => localStorage.getItem('escriba.v1.termsAccepted') || ''), /"version":"[\w.-]+"/);
     assert.equal(await page.locator('#btnPro').innerText(), 'Pro ✓');
     await page.locator('#btnPro').click();
     await page.getByRole('heading', { name: 'Passe Pro ativo' }).waitFor();

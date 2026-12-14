@@ -16,6 +16,7 @@ import { buildMarkdown, buildHtml } from './export/misc.js';
 import { slugify } from './export/common.js';
 import { PROVIDERS } from './providers.js';
 import * as sync from './sync.js';
+import { EMPRESA, TERMOS_VERSAO, pendente, preencherEmpresa } from './empresa.js';
 
 const STEPS = [['brief', 'Briefing'], ['outline', 'Estrutura'], ['chapters', 'Capítulos'], ['review', 'Revisão'], ['cover', 'Capa'], ['sell', 'Publicação'], ['export', 'Exportar']];
 const REWRITES = ['Deixe mais curto e direto', 'Adicione mais exemplos práticos', 'Simplifique a linguagem', 'Aprofunde com mais detalhes', 'Deixe o tom mais acolhedor', 'Adicione uma lista de passos acionáveis'];
@@ -99,11 +100,16 @@ const btnAI = (act, label, extra = '', cls = 'btn') => `<button type="button" cl
 const errBox = () => (S.err ? `<div class="err" role="alert">${esc(S.err)}</div>` : '');
 const setupBanner = () => needsSetup() ? `<div class="banner" role="note"><strong>Falta conectar uma IA.</strong> ${S.backend.mode === 'direct' ? 'Este site não tem servidor de IA próprio.' : 'O servidor não tem provedor configurado.'} Crie uma chave gratuita (Groq ou Gemini, sem cartão) e cole nas configurações. <button type="button" class="btn-primary sm" data-act="settings">Configurar IA</button></div>` : '';
 
+// Aviso de transparência sobre os dados (mostrado até a pessoa marcar "Entendi").
+const NKEY = 'escriba.v1.avisoDados';
+const noticeSeen = () => { try { return localStorage.getItem(NKEY) === TERMOS_VERSAO; } catch { return false; } };
+const dataNotice = () => noticeSeen() ? '' : `<div class="banner data-notice" role="note"><strong>Como seus dados são tratados:</strong> seus livros ficam só neste navegador, sem cadastro. Quando você pede um texto, o trecho necessário vai ao servidor do Escriba e a um provedor de IA (como Groq, Google, OpenRouter, Anthropic ou Cloudflare) apenas para gerar a resposta, sem ser guardado por nós. Não usamos cookies nem rastreadores. Não coloque dados pessoais sensíveis nos textos. <a href="privacidade.html" target="_blank" rel="noopener" style="color:var(--gold)">Política de privacidade</a> <button type="button" class="btn-ghost sm" data-act="dismissNotice">Entendi</button></div>`;
+
 function viewProjects() {
   const list = store.listProjects();
   return `<main class="main" style="grid-column:1/-1"><h1>Meus livros</h1>
   <p class="lead">Seus ebooks ficam salvos neste navegador, sem cadastro. Faça backup de vez em quando.</p>
-  ${setupBanner()}
+  ${dataNotice()}${setupBanner()}
   <div class="btn-row"><button class="btn-primary" type="button" data-act="newProject">Novo ebook</button>
   <button class="btn-ghost" type="button" data-act="importPick">Importar backup</button>
   <button class="btn-ghost" type="button" data-act="backupAll" ${list.length ? '' : 'disabled'}>Baixar backup de tudo</button>
@@ -122,7 +128,7 @@ function viewBrief(p) {
   const b = p.brief;
   const opt = (arr, v) => (arr.includes(v) ? arr : [v, ...arr]).map((x) => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
   return `<h1>Briefing</h1><p class="lead">Quanto mais específico o tema e o público, melhor o livro. Isso orienta todas as etapas.</p>
-  ${setupBanner()}
+  ${dataNotice()}${setupBanner()}
   <div class="card"><div class="grid-2"><div>
     <label for="f-tema">Sobre o que é o seu ebook?</label>
     <textarea id="f-tema" rows="3" data-bind="brief.tema" placeholder="Ex.: como organizar as finanças de um consultório odontológico">${esc(b.tema)}</textarea>
@@ -352,6 +358,7 @@ function rewrite(i) {
 
 const ACTIONS = {
   settings: () => openSettings(),
+  dismissNotice: () => { try { localStorage.setItem(NKEY, TERMOS_VERSAO); } catch { /* ignora */ } render(); },
   newProject: () => { S.project = store.newProject(); store.saveProject(S.project); S.view = 'brief'; render(); },
   open: ({ id }) => { const p = store.getProject(id); if (!p) return; S.project = p; S.sel = 0; S.view = p.step === 'brief' && p.chapters.length ? 'outline' : p.step; render(); },
   del: async ({ id }) => { if (await confirmDlg('Excluir este livro permanentemente? Faça backup antes se precisar.', 'Excluir')) { store.deleteProject(id); if (S.project?.id === id) S.project = null; render(); } },
@@ -448,6 +455,7 @@ function openSettings() {
   <label class="check"><input type="checkbox" id="s-rem" ${s.rememberKey ? 'checked' : ''}> Lembrar a chave neste navegador (por padrão ela só dura enquanto a aba estiver aberta)</label>
   <label for="s-model">Modelo (opcional)</label><input type="text" id="s-model" value="${esc(s.model)}" placeholder="Deixe vazio para usar o padrão do provedor">
   ${S.backend.needsAccessCode ? `<label for="s-code">Código de acesso do servidor</label><input type="password" id="s-code" value="${esc(s.accessCode)}">` : ''}
+  <p class="hint">Com servidor, o texto passa pelo Escriba e vai ao provedor escolhido; com a sua chave no modo direto, vai do seu navegador direto ao provedor. A chave nunca é gravada no servidor. <a href="privacidade.html" target="_blank" rel="noopener" style="color:var(--gold)">Política de privacidade</a></p>
   <div id="s-res" class="small" role="status" style="min-height:20px"></div>
   <div class="btn-row" style="justify-content:flex-end"><button type="button" class="btn-ghost sm" id="s-test">Testar conexão</button><button type="button" class="btn-ghost sm" id="s-cancel">Fechar</button><button type="submit" class="btn-primary sm">Salvar</button></div></form>`;
   const read = () => ({ provider: $('#s-prov').value, apiKey: $('#s-key').value.trim(), rememberKey: $('#s-rem').checked, model: $('#s-model').value.trim(), accessCode: $('#s-code')?.value || '' });
@@ -542,6 +550,7 @@ function openSync() {
 
 // ───────────── Passe Pro (cobrança) ─────────────
 const brl = (v) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const refundLine = () => `Reembolso: em até 7 dias da compra, ${pendente(EMPRESA.email) ? 'pelo contato indicado nos termos' : `pelo e-mail <strong>${esc(EMPRESA.email)}</strong>`} (<a href="termos.html#reembolso" target="_blank" rel="noopener" style="color:var(--gold)">como funciona</a>).`;
 const paintPro = () => { const b = $('#btnPro'); if (!b || !S.backend) return; b.hidden = !S.backend.billing; b.textContent = store.getLicense() ? 'Pro ✓' : 'Pro'; };
 
 function openPro() {
@@ -551,22 +560,27 @@ function openPro() {
   else if (lic) {
     dlg.innerHTML = `<h2 id="dlgTitle">Passe Pro ativo</h2><p class="small">Licença neste navegador: <strong>${esc(lic)}</strong></p><div id="p-res" class="small" role="status" style="min-height:20px"></div>
     <p class="small">Guarde a licença: com ela você ativa o Passe Pro em outro aparelho (campo “Já tenho uma licença”).</p>
+    <p class="small muted">Não há renovação automática: quando a validade acabar, o estúdio volta ao modo gratuito e nada mais é cobrado. ${refundLine()}</p>
     <div class="btn-row"><button type="button" class="btn sm" id="p-check">Verificar validade</button><button type="button" class="btn-ghost sm" id="p-rm">Remover deste aparelho</button>${close}</div>`;
   } else {
     dlg.innerHTML = `<h2 id="dlgTitle">${esc(plan.name)}</h2>
     <p class="small"><strong>${brl(plan.priceBRL)}</strong> por ${plan.days} dias, pagamento único (Pix, cartão ou boleto via Mercado Pago). Sem assinatura nem renovação automática.</p>
     <ul class="small" style="margin:0 0 12px 18px"><li>Sem limite por aparelho/rede nas gerações</li><li>Respostas mais longas (capítulos mais completos)</li><li>Fila prioritária de provedores de IA, quando o servidor tiver</li></ul>
     <p class="small muted">A licença chega nesta tela assim que o pagamento é confirmado. Seus livros continuam sendo só seus: nada disso exige conta.</p>
+    <p class="small muted">Quando os ${plan.days} dias acabarem, o estúdio volta ao modo gratuito; não há cobrança recorrente para cancelar. ${refundLine()}</p>
+    <label class="check" style="align-items:flex-start"><input type="checkbox" id="p-terms" style="margin-top:3px"> <span>Li e aceito os <a href="termos.html" target="_blank" rel="noopener" style="color:var(--gold)">Termos de uso</a> e a <a href="privacidade.html" target="_blank" rel="noopener" style="color:var(--gold)">Política de privacidade</a>, e entendo que o ${esc(plan.name)} custa ${brl(plan.priceBRL)}, vale ${plan.days} dias e não renova sozinho.</span></label>
     <div id="p-res" class="small" role="status" style="min-height:20px">${pend ? 'Há um pagamento em andamento neste navegador.' : ''}</div>
-    <div class="btn-row"><button type="button" class="btn sm" id="p-buy">Comprar o Passe Pro</button>${pend ? '<button type="button" class="btn-ghost sm" id="p-resume">Já paguei: verificar</button>' : ''}${close}</div>
-    <details style="margin-top:14px"><summary class="small">Já tenho uma licença</summary><label for="p-key">Licença</label><input type="text" id="p-key" autocomplete="off" spellcheck="false" placeholder="ESC-XXXX-XXXX-XXXX-XXXX"><div class="btn-row"><button type="button" class="btn-ghost sm" id="p-use">Ativar licença</button></div></details>
-    <p class="small muted" style="margin-top:12px">Ao comprar você concorda com os <a href="legal.html" target="_blank" rel="noopener" style="color:var(--gold)">termos e a política de privacidade</a>.</p>`;
+    <div class="btn-row"><button type="button" class="btn sm" id="p-buy" disabled>Comprar o Passe Pro</button>${pend ? '<button type="button" class="btn-ghost sm" id="p-resume">Já paguei: verificar</button>' : ''}${close}</div>
+    <details style="margin-top:14px"><summary class="small">Já tenho uma licença</summary><label for="p-key">Licença</label><input type="text" id="p-key" autocomplete="off" spellcheck="false" placeholder="ESC-XXXX-XXXX-XXXX-XXXX"><div class="btn-row"><button type="button" class="btn-ghost sm" id="p-use">Ativar licença</button></div></details>`;
   }
   const res = (t, bad) => { const r = $('#p-res'); if (r) { r.textContent = t; r.style.color = bad ? 'var(--rubric-light)' : 'var(--ok)'; } };
   $('#p-close')?.addEventListener('click', () => dlg.close());
+  $('#p-terms')?.addEventListener('change', (e) => { $('#p-buy').disabled = !e.target.checked; });
   $('#p-buy')?.addEventListener('click', async (e) => {
+    if (!$('#p-terms')?.checked) { res('Marque a caixa de aceite dos termos para continuar.', true); return; }
     e.target.disabled = true; res('Abrindo o pagamento…');
-    try { const j = await billing.startCheckout(); location.assign(j.url); } catch (err) { e.target.disabled = false; res(`✕ ${err.message}`, true); }
+    billing.saveTermsAcceptance(TERMOS_VERSAO);
+    try { const j = await billing.startCheckout({ termsVersion: TERMOS_VERSAO }); location.assign(j.url); } catch (err) { e.target.disabled = false; res(`✕ ${err.message}`, true); }
   });
   $('#p-resume')?.addEventListener('click', () => resumeOrder(pend, res));
   $('#p-use')?.addEventListener('click', async () => {
@@ -626,6 +640,7 @@ window.addEventListener('beforeunload', () => save(true));
 
 // ───────────── início ─────────────
 (async function init() {
+  preencherEmpresa(document);
   S.backend = await detectBackend();
   $('#btnSync').hidden = !S.backend.sync;
   paintPro();
