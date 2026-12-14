@@ -19,9 +19,14 @@ export const normalizeLicense = (s) => String(s || '').toUpperCase().replace(/[^
 export const getPending = () => { try { return localStorage.getItem(PKEY) || ''; } catch { return ''; } };
 export const setPending = (id) => { try { id ? localStorage.setItem(PKEY, id) : localStorage.removeItem(PKEY); } catch { /* ignora */ } };
 
-/** Cria o pedido e devolve a URL de pagamento do Mercado Pago. */
-export async function startCheckout() {
-  const j = await api('checkout', { method: 'POST' });
+/** Registra neste navegador que a pessoa aceitou os termos (versão e data), antes de pagar. */
+const TKEY = 'escriba.v1.termsAccepted';
+export const saveTermsAcceptance = (version) => { try { localStorage.setItem(TKEY, JSON.stringify({ version: String(version), at: new Date().toISOString() })); } catch { /* ignora */ } };
+export const getTermsAcceptance = () => { try { return JSON.parse(localStorage.getItem(TKEY) || 'null'); } catch { return null; } };
+
+/** Cria o pedido (com a versão dos termos aceita) e devolve a URL de pagamento do Mercado Pago. */
+export async function startCheckout({ termsVersion = '' } = {}) {
+  const j = await api('checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ termsVersion }) });
   if (!/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(j.url || '')) throw new BillingError('Resposta de pagamento inválida.');
   setPending(j.order);
   return j;

@@ -210,3 +210,28 @@ dialog h2{font-size:22px;margin-bottom:14px;}
 .shell>*,.ch-layout>*,.grid-2>*,.field-row>*{min-width:0;}
 .ch-list .t{min-width:0;}
 .editor,.prose{max-width:100%;overflow-wrap:anywhere;}
+
+/* ───────── RODAPÉ LEGAL, DÚVIDAS E PÁGINAS LEGAIS ───────── */
+footer.site a{color:var(--paper-dim);}
+footer.site .legal-links{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:flex-start;}
+footer.app-foot{position:relative;z-index:2;padding:20px 0;}
+footer.app-foot .wrap{max-width:1240px;margin:0 auto;padding:0 20px;}
+.faq{max-width:760px;margin-top:28px;}
+.faq details{border-top:1px solid var(--line);padding:16px 0;}
+.faq details:last-child{border-bottom:1px solid var(--line);}
+.faq summary{cursor:pointer;font-weight:500;}
+.faq details p{color:var(--paper-dim);margin-top:10px;font-size:14.5px;}
+.pro-note{max-width:760px;margin-top:28px;border:1px solid var(--line);border-radius:6px;padding:18px 20px;font-size:14.5px;color:var(--paper-dim);}
+.pro-note strong{color:var(--paper);}
+.legal-page{max-width:760px;margin:0 auto;padding:32px 20px 64px;line-height:1.65;position:relative;z-index:2;}
+.legal-page h2{margin-top:30px;font-size:22px;}
+.legal-page h3{margin-top:18px;font-size:16px;}
+.legal-page p,.legal-page li{color:var(--paper-dim);}
+.legal-page ul{margin:8px 0 8px 20px;}
+.legal-page a{color:var(--gold);}
+.legal-page .note{border:1px solid var(--line);padding:12px 14px;border-radius:8px;}
+.legal-page table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13.5px;}
+.legal-page th,.legal-page td{border-top:1px solid var(--line);padding:9px 8px;text-align:left;vertical-align:top;}
+.legal-page th{color:var(--slate);font-weight:500;}
+.legal-page code{font-family:'IBM Plex Mono',monospace;font-size:12.5px;}
+.data-notice{border:1px solid var(--gold);}
