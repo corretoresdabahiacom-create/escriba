@@ -111,7 +111,7 @@ jobs:
       API_BASE: ${{ vars.ESCRIBA_API_BASE }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
         with:
           enablement: true
       - name: Como corrigir se o Pages não estiver habilitado
