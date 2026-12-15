@@ -11,8 +11,8 @@
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
-    "jspdf": "2.5.2",
+    "jspdf": "4.2.1",
     "playwright": "^1.49.0",
-    "wrangler": "^4.0.0"
+    "wrangler": "4.173.1"
   }
 }

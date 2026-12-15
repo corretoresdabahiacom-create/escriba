@@ -34,6 +34,14 @@ Quando o texto dos termos mudar, atualize `TERMOS_VERSAO` em `empresa.js`.
 | Analytics/pixel só após consentimento | `tests/legal.test.mjs` | Nenhum rastreador; o teste falha se algum script de rastreamento for adicionado |
 | RLS / regras de banco | — | Não se aplica: não há banco SQL. O KV só é acessado pelo Worker; a sincronização exige token derivado do código e guarda dados cifrados no aparelho |
 
+## Documentos de segurança e privacidade relacionados
+
+- [`SEGURANCA.md`](SEGURANCA.md): auditoria, vulnerabilidades, correções, testes e status honesto por requisito.
+- [`INCIDENTES.md`](INCIDENTES.md): plano de resposta a incidentes (comunicação à ANPD sujeita a validação jurídica).
+- [`LGPD-MAPA-DADOS.md`](LGPD-MAPA-DADOS.md): matriz de dados, operadores, direitos e retenção.
+
+Atualização: as fontes (Fraunces e IBM Plex) agora são servidas pelo próprio site (`public/css/fonts.css`), sem requisição ao Google Fonts. Nenhum domínio de terceiros é contatado pelas páginas; o teste E2E verifica isso.
+
 ## Regra para o futuro
 
 Se um dia entrar Google Analytics, Meta Pixel, Cloudflare Web Analytics ou similar: crie um banner que permita recusar, carregue o script só depois do "aceito", atualize a seção 5 da política e ajuste o teste `nenhum rastreador…`.

@@ -3,6 +3,10 @@ export const baseHeaders = {
   'cache-control': 'no-store',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
+  'x-frame-options': 'DENY',
+  'strict-transport-security': 'max-age=31536000',
+  // respostas da API são JSON: nada deve ser carregado, executado ou embutido a partir delas
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
 };
 
 export function json(data, status = 200, extra = {}) {

@@ -5,7 +5,7 @@
 // Opcionalmente o usuário envia a PRÓPRIA chave no cabeçalho x-user-api-key (usada só na chamada, nunca armazenada).
 
 import { callProvider, ProviderError, PROVIDERS, DEFAULT_ORDER } from '../public/js/providers.js';
-import { json, fail, ipOf, makeLimiter } from './util.js';
+import { json, fail, ipOf, makeLimiter, safeEqual } from './util.js';
 import { handleSync } from './sync.js';
 import { handleBilling, billingEnabled, planInfo, licenseStatus } from './billing.js';
 
@@ -57,17 +57,18 @@ function validate(body) {
     if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string' || !m.content.trim() || m.content.length > LIMITS.message) return 'Mensagem inválida ou grande demais.';
   }
   if (body.messages[body.messages.length - 1].role !== 'user') return 'A última mensagem deve ser do usuário.';
-  if (body.model != null && (typeof body.model !== 'string' || body.model.length > 120 || /[\s]/.test(body.model))) return 'Modelo inválido.';
+  if (body.model != null && (typeof body.model !== 'string' || body.model.length > 120 || !/^[A-Za-z0-9][A-Za-z0-9._:\/@+-]*$/.test(body.model) || body.model.includes('..') || body.model.includes('//'))) return 'Modelo inválido.';
   return null;
 }
 
 async function handleGenerate(request, env) {
-  if (env.ACCESS_CODE && request.headers.get('x-access-code') !== env.ACCESS_CODE) {
+  if (env.ACCESS_CODE && !safeEqual(request.headers.get('x-access-code') || '', env.ACCESS_CODE)) {
     return fail(401, 'access_code', 'Código de acesso inválido ou ausente.');
   }
   const ip = ipOf(request);
+  // Cada consulta de licença lê o KV: limita antes, para que licenças falsas não esgotem a cota de leituras.
   const license = request.headers.get('x-license');
-  const pro = license ? (await licenseStatus(env, license)).valid : false;
+  const pro = license && !rate(`lic:${ip}`, 300) ? (await licenseStatus(env, license)).valid : false;
   // Pro: sem o limite por IP do plano gratuito (mantém só um teto alto de segurança)
   if (pro ? rate(`pro:${ip}`, 600) : rateLimited(ip, env)) return fail(429, 'rate_limited', 'Muitas requisições. Aguarde alguns minutos.', { 'retry-after': '120' });
 
@@ -103,7 +104,7 @@ async function handleGenerate(request, env) {
     try {
       const r = await callProvider({ ...call, provider: wanted, apiKey: userKey });
       return json({ text: r.text, provider: r.provider, model: r.model, tried: [] });
-    } catch (e) { return providerFail(e); }
+    } catch (e) { return providerFail(e, [], env, userKey); }
   }
 
   const avail = orderedProviders(env, pro);
@@ -128,12 +129,20 @@ async function handleGenerate(request, env) {
       if (e?.code === 'blocked') break;
     }
   }
-  return providerFail(lastErr, tried);
+  return providerFail(lastErr, tried, env);
 }
 
-function providerFail(e, tried = []) {
+/** Remove de mensagens de erro qualquer segredo conhecido (chaves do servidor, chave própria, código de acesso). */
+export function scrub(text, env = {}, extra = []) {
+  let out = String(text ?? '');
+  const secrets = [...Object.entries(env).filter(([k, v]) => typeof v === 'string' && /KEY|TOKEN|SECRET|ACCESS_CODE/i.test(k)).map(([, v]) => v), ...extra];
+  for (const sec of secrets) if (sec && sec.length >= 6) out = out.split(sec).join('[oculto]');
+  return out;
+}
+
+function providerFail(e, tried = [], env = {}, userKey = '') {
   if (e instanceof ProviderError) {
-    return json({ error: { code: e.code, message: e.message, provider: e.provider }, tried }, e.status || 502);
+    return json({ error: { code: e.code, message: scrub(e.message, env, [userKey]), provider: e.provider }, tried }, e.status || 502);
   }
   return json({ error: { code: 'internal', message: 'Erro interno ao gerar o texto.' }, tried }, 500);
 }

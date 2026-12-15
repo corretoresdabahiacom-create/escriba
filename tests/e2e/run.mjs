@@ -62,6 +62,7 @@ try {
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_(NAME|INTERNET|CONNECTION|BLOCKED|FAILED|TUNNEL)|Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
   page.on('dialog', (d) => d.dismiss());
+  const hosts = new Set(); page.on('request', (r) => { try { const u = new URL(r.url()); if (/^https?:$/.test(u.protocol)) hosts.add(u.host); } catch { /* data:/blob: */ } });
   const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, n + '.png'), fullPage: true }); };
   const dlCard = async (n) => { const card = page.locator('.exp', { has: page.getByRole('heading', { name: n, exact: true }) }); const [d] = await Promise.all([page.waitForEvent('download', { timeout: 40000 }), card.getByRole('button').click()]); const f = path.join(OUT, d.suggestedFilename()); await d.saveAs(f); return f; };
   const dl = async (btnText) => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.getByRole('button', { name: btnText }).click()]); const f = path.join(OUT, d.suggestedFilename()); await d.saveAs(f); return f; };
@@ -74,6 +75,10 @@ try {
     const txt = await page.locator('body').innerText();
     assert.ok(!/MOBI\)/.test(txt.replace(/descontinuado/g, '')) || /descontinuado/.test(txt), 'não deve prometer MOBI');
     assert.ok(!/R\$ 47|R\$ 197/.test(txt), 'não deve ter planos pagos fictícios');
+    await page.evaluate(() => document.fonts.ready);
+    const loaded = await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/['"]/g, '')));
+    assert.ok(loaded.includes('Fraunces') && loaded.includes('IBM Plex Sans'), 'fontes locais não carregaram: ' + loaded);
+    assert.equal(await page.evaluate(() => document.cookie), '', 'não deve haver cookies');
     await shot('01-landing');
     const ov = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1); assert.equal(ov, false, 'overflow horizontal');
   });
@@ -296,6 +301,7 @@ try {
     assert.equal(inLocal, false);
   });
 
+  assert.deepEqual([...hosts].filter((h) => !h.startsWith('127.0.0.1')), [], 'a página falou com terceiros (privacidade)');
   assert.deepEqual(errors, [], 'erros de console/página:\n' + errors.join('\n'));
   console.log(`\nE2E OK — ${pass} etapas. Arquivos em ${OUT}`);
 } catch (e) {

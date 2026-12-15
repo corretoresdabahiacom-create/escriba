@@ -87,6 +87,7 @@ async function checkout(request, env) {
 }
 
 async function webhook(request, env, url) {
+  if (limiter(`wh:${ipOf(request)}`, 300)) return fail(429, 'rate_limited', 'Muitas notificações.', { 'retry-after': '60' });
   const raw = await readJson(request, 20_000);
   const body = raw.body || {};
   const dataId = String(url.searchParams.get('data.id') || body?.data?.id || '');
@@ -134,7 +135,10 @@ export async function handleBilling(request, env, url) {
       if (!o) return fail(404, 'not_found', 'Pedido não encontrado ou expirado.');
       return o.status === 'paid' ? json({ status: 'paid', license: o.license, expiresAt: o.expiresAt }) : json({ status: o.status === 'revoked' ? 'revoked' : 'pending' });
     }
-    if (sub === 'license' && request.method === 'GET') return json(await licenseStatus(env, request.headers.get('x-license')));
+    if (sub === 'license' && request.method === 'GET') {
+      if (limiter(`li:${ipOf(request)}`, 120)) return fail(429, 'rate_limited', 'Muitas consultas.', { 'retry-after': '60' });
+      return json(await licenseStatus(env, request.headers.get('x-license')));
+    }
   } catch (e) {
     return fail(502, 'billing_error', 'Não foi possível falar com o Mercado Pago agora. Tente novamente em instantes.');
   }

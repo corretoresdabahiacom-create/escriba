@@ -13,7 +13,7 @@ export const EMPRESA = Object.freeze({
 
 // Versão dos Termos de uso e da Política de privacidade. Mude a data quando o texto mudar:
 // quem compra o Passe Pro aceita esta versão (registrada no navegador e no pedido).
-export const TERMOS_VERSAO = '2026-12-14';
+export const TERMOS_VERSAO = '2026-12-15';
 
 export const pendente = (v) => /^\[.*\]$/.test(String(v || '').trim());
 const emailOk = (v) => /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(String(v || ''));

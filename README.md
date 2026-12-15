@@ -62,6 +62,10 @@ npm run test:e2e         # sobe o Worker com provedor mock e conduz o estúdio n
 O E2E cobre o fluxo completo, valida os arquivos baixados (`unzip -t`, `pdfinfo`, `pdftotext`), persistência, backup/importação, XSS, layout mobile e o modo direto sem servidor.
 (Localmente sem acesso ao download do Playwright, use `PW_CHROMIUM=/caminho/do/chrome npm run test:e2e`.)
 
+## Segurança e privacidade
+
+Auditoria, correções e status por requisito em [`docs/SEGURANCA.md`](docs/SEGURANCA.md); plano de incidentes em [`docs/INCIDENTES.md`](docs/INCIDENTES.md); mapa de dados LGPD em [`docs/LGPD-MAPA-DADOS.md`](docs/LGPD-MAPA-DADOS.md). O CI roda `npm audit` (falha em severidade alta/crítica) e os testes de segurança (`tests/security.test.mjs`). Fontes e PDF (jsPDF) são servidos localmente, sem CDN.
+
 ## Deploy
 
 Veja [`docs/DEPLOY.md`](docs/DEPLOY.md). Resumo: a cada push na `main`, o workflow roda os testes e publica no **Cloudflare Workers** (com os 2 secrets) e no **GitHub Pages** (sem secrets).
