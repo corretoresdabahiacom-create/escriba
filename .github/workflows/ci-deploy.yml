@@ -121,7 +121,7 @@ jobs:
         run: |
           node -e "require('fs').writeFileSync('public/config.js', 'window.ESCRIBA_CONFIG = ' + JSON.stringify({ apiBase: (process.env.API_BASE || '').replace(/\/+\$/, '') }) + ';\n')"
           cat public/config.js
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: public
       - id: deployment
