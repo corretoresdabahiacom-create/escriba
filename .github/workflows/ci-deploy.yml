@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -65,7 +65,7 @@ jobs:
             echo "ok=false" >> "$GITHUB_OUTPUT"
             echo "::notice title=Deploy Cloudflare ignorado::Defina os secrets CLOUDFLARE_API_TOKEN e CLOUDFLARE_ACCOUNT_ID (veja docs/DEPLOY.md)."
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.creds.outputs.ok == 'true'
       - uses: actions/setup-node@v4
         if: steps.creds.outputs.ok == 'true'
@@ -110,7 +110,7 @@ jobs:
     env:
       API_BASE: ${{ vars.ESCRIBA_API_BASE }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
         with:
           enablement: true
